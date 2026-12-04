@@ -2,8 +2,8 @@
 using vnavmesh.Build.Custom.Abstractions;
 using vnavmesh.Build.Custom.Attributes;
 using vnavmesh.Build.Custom.Extensions;
-using vnavmesh.Common.Build.Ground;
-using vnavmesh.Common.Build.Ground.Enums;
+using vnavmesh.Core.Build.Ground;
+using vnavmesh.Core.Build.Ground.Enums;
 
 namespace vnavmesh.Build.Custom.Implementations.Territory.Alexandar;
 

@@ -1,6 +1,6 @@
 using DotRecast.Recast;
-using vnavmesh.Common.Build.Ground;
-using vnavmesh.Common.Build.Ground.Enums;
+using vnavmesh.Core.Build.Ground;
+using vnavmesh.Core.Build.Ground.Enums;
 
 namespace vnavmesh.Build.Custom.Editor;
 

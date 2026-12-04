@@ -4,9 +4,9 @@ using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
 using vnavmesh.Build;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build.Enums;
-using vnavmesh.Common.Build.Models;
-using vnavmesh.Common.Utils;
+using vnavmesh.Core.Build.Enums;
+using vnavmesh.Core.Build.Models;
+using vnavmesh.Core.Utils;
 using vnavmesh.UI.Debug.Common;
 using vnavmesh.UI.Debug.Common.Components;
 using vnavmesh.UI.Rendering;
@@ -314,7 +314,7 @@ public class DebugExtractedCollision : IDisposable
 
     private void VisualizeMeshPart
     (
-        vnavmesh.Common.Build.Models.Mesh mesh,
+        vnavmesh.Core.Build.Models.Mesh mesh,
         int                               meshIndex,
         int                               partIndex
     )
@@ -349,7 +349,7 @@ public class DebugExtractedCollision : IDisposable
 
     private void VisualizeVertex
     (
-        vnavmesh.Common.Build.Models.Mesh mesh,
+        vnavmesh.Core.Build.Models.Mesh mesh,
         Vector3                           v
     )
     {
@@ -359,7 +359,7 @@ public class DebugExtractedCollision : IDisposable
 
     private void VisualizeTriangle
     (
-        vnavmesh.Common.Build.Models.Mesh mesh,
+        vnavmesh.Core.Build.Models.Mesh mesh,
         Vector3                           v1,
         Vector3                           v2,
         Vector3                           v3
@@ -393,7 +393,7 @@ public class DebugExtractedCollision : IDisposable
 
     private Vector4 MeshColor
     (
-        vnavmesh.Common.Build.Models.Mesh mesh
+        vnavmesh.Core.Build.Models.Mesh mesh
     ) =>
         mesh.MeshType.HasFlag(MeshType.Terrain)  ? new(0, 1, 0, 0.55f) :
         mesh.MeshType.HasFlag(MeshType.FileMesh) ? new(1, 1, 0, 0.55f) :

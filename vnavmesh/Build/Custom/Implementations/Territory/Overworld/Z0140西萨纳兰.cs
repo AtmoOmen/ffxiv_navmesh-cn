@@ -1,7 +1,7 @@
 using System.Numerics;
 using vnavmesh.Build.Custom.Abstractions;
 using vnavmesh.Build.Custom.Attributes;
-using vnavmesh.Common.Build;
+using vnavmesh.Core.Build;
 
 namespace vnavmesh.Build.Custom.Implementations.Territory.Overworld;
 

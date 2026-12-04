@@ -2,12 +2,12 @@ using DotRecast.Detour;
 using DotRecast.Recast;
 using vnavmesh.Build.Custom.Abstractions;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build;
-using vnavmesh.Common.Build.Flight;
-using vnavmesh.Common.Utils;
+using vnavmesh.Core.Build;
+using vnavmesh.Core.Build.Flight;
+using vnavmesh.Core.Utils;
 using vnavmesh.Internal;
 using vnavmesh.Query;
-using vnavmesh.Query.Flight;
+using vnavmesh.Core.Navigation.Flight;
 
 namespace vnavmesh.Build.Custom.Editor;
 

@@ -2,13 +2,14 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using vnavmesh.Build;
-using vnavmesh.Common.Build.Flight;
-using vnavmesh.Common.Extensions;
-using vnavmesh.Common.Models;
+using vnavmesh.Core.Build.Flight;
+using vnavmesh.Core.Extensions;
+using vnavmesh.Core.Geometry;
 using vnavmesh.Internal;
+using vnavmesh.Core.Navigation.Enums;
 using vnavmesh.Movement.Planning;
 using vnavmesh.Query;
-using vnavmesh.Query.Flight;
+using vnavmesh.Core.Navigation.Flight;
 
 namespace vnavmesh.Movement.Execution;
 
@@ -258,12 +259,12 @@ internal sealed class MovementUnstuckController
     private static bool IsGroundSegment
     (
         MovementExecutionContext context
-    ) => context.Segment.Kind == MovementSegmentKind.GroundTraverse;
+    ) => context.Segment.Kind == NavigationSegmentKind.GroundTraverse;
 
     private static bool IsFlightSegment
     (
         MovementExecutionContext context
-    ) => context.Segment.Kind == MovementSegmentKind.FlightTraverse;
+    ) => context.Segment.Kind == NavigationSegmentKind.FlightTraverse;
 
     private static float MeasureDistance
     (

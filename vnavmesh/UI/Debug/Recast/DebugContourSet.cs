@@ -1,6 +1,6 @@
 using System.Numerics;
 using DotRecast.Recast;
-using vnavmesh.Common.Extensions;
+using vnavmesh.Core.Extensions;
 using vnavmesh.UI.Debug.Common;
 using vnavmesh.UI.Debug.Common.Components;
 

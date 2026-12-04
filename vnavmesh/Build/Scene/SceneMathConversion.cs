@@ -1,7 +1,7 @@
-using AABB = vnavmesh.Common.Models.AABB;
+using AABB = vnavmesh.Core.Geometry.AABB;
 using GameAABB = FFXIVClientStructs.FFXIV.Common.Component.BGCollision.Math.AABB;
 using GameMatrix4x3 = FFXIVClientStructs.FFXIV.Common.Component.BGCollision.Math.Matrix4x3;
-using Matrix4x3 = vnavmesh.Common.Models.Matrix4x3;
+using Matrix4x3 = vnavmesh.Core.Geometry.Matrix4x3;
 
 namespace vnavmesh.Build.Scene;
 

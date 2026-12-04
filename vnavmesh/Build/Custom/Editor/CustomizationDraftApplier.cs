@@ -2,10 +2,10 @@ using System.Numerics;
 using DotRecast.Detour;
 using vnavmesh.Build.Custom.Extensions;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build;
-using vnavmesh.Common.Build.Models;
-using AABB = vnavmesh.Common.Models.AABB;
-using Matrix4x3 = vnavmesh.Common.Models.Matrix4x3;
+using vnavmesh.Core.Build;
+using vnavmesh.Core.Build.Models;
+using AABB = vnavmesh.Core.Geometry.AABB;
+using Matrix4x3 = vnavmesh.Core.Geometry.Matrix4x3;
 
 namespace vnavmesh.Build.Custom.Editor;
 

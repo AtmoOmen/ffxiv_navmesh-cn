@@ -3,10 +3,10 @@ using vnavmesh.Build.Custom.Abstractions;
 using vnavmesh.Build.Custom.Attributes;
 using vnavmesh.Build.Custom.Extensions;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build.Enums;
-using vnavmesh.Common.Build.Ground;
-using vnavmesh.Common.Build.Ground.Enums;
-using AABB = vnavmesh.Common.Models.AABB;
+using vnavmesh.Core.Build.Enums;
+using vnavmesh.Core.Build.Ground;
+using vnavmesh.Core.Build.Ground.Enums;
+using AABB = vnavmesh.Core.Geometry.AABB;
 
 namespace vnavmesh.Build.Custom.Implementations.Territory.PVP;
 

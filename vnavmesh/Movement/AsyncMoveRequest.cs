@@ -1,8 +1,9 @@
 using System.Numerics;
 using vnavmesh.Build;
 using vnavmesh.Movement.Execution;
+using vnavmesh.Core.Navigation.Enums;
 using vnavmesh.Movement.Planning;
-using vnavmesh.Query.Models;
+using vnavmesh.Core.Navigation.Models;
 
 namespace vnavmesh.Movement;
 
@@ -38,7 +39,7 @@ public class AsyncMoveRequest : IDisposable
                     MoveToInternal
                     (
                         failure.RequestedDestination,
-                        failure.RequestedMode == MovementMode.Flight,
+                        failure.RequestedMode == NavigationMode.Flight,
                         failure.DestinationTolerance,
                         PathRequestOrigin.RepathAfterUnstuck
                     );
@@ -48,7 +49,7 @@ public class AsyncMoveRequest : IDisposable
                     MoveToInternal
                     (
                         failure.RequestedDestination,
-                        failure.RequestedMode == MovementMode.Flight,
+                        failure.RequestedMode == NavigationMode.Flight,
                         failure.DestinationTolerance,
                         PathRequestOrigin.RepathAfterConditionChange
                     );

@@ -1,7 +1,7 @@
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
-using vnavmesh.Common.Extensions;
-using vnavmesh.Common.Models;
+using vnavmesh.Core.Extensions;
+using vnavmesh.Core.Geometry;
 using vnavmesh.Movement.Execution;
 
 namespace vnavmesh.Movement.Drivers;

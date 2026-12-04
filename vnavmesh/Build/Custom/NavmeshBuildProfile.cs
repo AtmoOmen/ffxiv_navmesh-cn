@@ -1,5 +1,5 @@
 using DotRecast.Recast;
-using vnavmesh.Common.Build;
+using vnavmesh.Core.Build;
 
 namespace vnavmesh.Build.Custom;
 

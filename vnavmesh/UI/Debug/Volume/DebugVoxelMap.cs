@@ -1,9 +1,9 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Dalamud.Bindings.ImGui;
-using vnavmesh.Common.Build.Flight;
+using vnavmesh.Core.Build.Flight;
 using vnavmesh.Query;
-using vnavmesh.Query.Flight;
+using vnavmesh.Core.Navigation.Flight;
 using vnavmesh.UI.Debug.Common;
 using vnavmesh.UI.Debug.Common.Components;
 

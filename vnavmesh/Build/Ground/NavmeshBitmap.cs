@@ -2,7 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using DotRecast.Detour;
 using SharpDX.Win32;
-using vnavmesh.Common.Extensions;
+using vnavmesh.Core.Extensions;
 
 namespace vnavmesh.Build.Ground;
 

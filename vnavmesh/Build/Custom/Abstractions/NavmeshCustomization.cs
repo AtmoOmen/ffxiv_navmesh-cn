@@ -3,11 +3,11 @@ using DotRecast.Core.Numerics;
 using DotRecast.Detour;
 using Lumina.Excel.Sheets;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build;
-using vnavmesh.Common.Build.Ground;
-using vnavmesh.Common.Build.Ground.Enums;
-using vnavmesh.Common.Build.Ground.Models;
-using vnavmesh.Common.Extensions;
+using vnavmesh.Core.Build;
+using vnavmesh.Core.Build.Ground;
+using vnavmesh.Core.Build.Ground.Enums;
+using vnavmesh.Core.Build.Ground.Models;
+using vnavmesh.Core.Extensions;
 
 namespace vnavmesh.Build.Custom.Abstractions;
 

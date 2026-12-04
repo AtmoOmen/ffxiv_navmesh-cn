@@ -2,8 +2,8 @@
 using vnavmesh.Build.Custom.Attributes;
 using vnavmesh.Build.Custom.Extensions;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build;
-using vnavmesh.Common.Build.Enums;
+using vnavmesh.Core.Build;
+using vnavmesh.Core.Build.Enums;
 
 namespace vnavmesh.Build.Custom.Implementations.Territory;
 

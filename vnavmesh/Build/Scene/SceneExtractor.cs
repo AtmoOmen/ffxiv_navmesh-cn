@@ -1,14 +1,14 @@
 using System.Numerics;
 using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
-using vnavmesh.Common.Build;
-using vnavmesh.Common.Build.Enums;
-using vnavmesh.Common.Build.Models;
-using vnavmesh.Common.Extensions;
-using AABB = vnavmesh.Common.Models.AABB;
+using vnavmesh.Core.Build;
+using vnavmesh.Core.Build.Enums;
+using vnavmesh.Core.Build.Models;
+using vnavmesh.Core.Extensions;
+using AABB = vnavmesh.Core.Geometry.AABB;
 using ColliderType = FFXIVClientStructs.FFXIV.Client.LayoutEngine.Layer.ColliderType;
-using Matrix4x3 = vnavmesh.Common.Models.Matrix4x3;
-using Mesh = vnavmesh.Common.Build.Models.Mesh;
+using Matrix4x3 = vnavmesh.Core.Geometry.Matrix4x3;
+using Mesh = vnavmesh.Core.Build.Models.Mesh;
 
 namespace vnavmesh.Build.Scene;
 

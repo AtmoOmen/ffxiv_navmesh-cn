@@ -4,14 +4,14 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using vnavmesh.Build.Custom.Editor;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build.Enums;
-using vnavmesh.Common.Build.Models;
+using vnavmesh.Core.Build.Enums;
+using vnavmesh.Core.Build.Models;
 using vnavmesh.UI.Debug.Collision;
 using vnavmesh.UI.Debug.Common;
 using vnavmesh.UI.Editor.Types;
-using AABB = vnavmesh.Common.Models.AABB;
+using AABB = vnavmesh.Core.Geometry.AABB;
 using Collider = FFXIVClientStructs.FFXIV.Common.Component.BGCollision.Collider;
-using Matrix4x3 = vnavmesh.Common.Models.Matrix4x3;
+using Matrix4x3 = vnavmesh.Core.Geometry.Matrix4x3;
 
 namespace vnavmesh.UI.Editor;
 

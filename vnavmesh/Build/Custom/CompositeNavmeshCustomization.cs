@@ -2,7 +2,7 @@ using DotRecast.Detour;
 using vnavmesh.Build.Custom.Abstractions;
 using vnavmesh.Build.Custom.Attributes;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build;
+using vnavmesh.Core.Build;
 
 namespace vnavmesh.Build.Custom;
 

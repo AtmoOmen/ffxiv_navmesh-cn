@@ -1,8 +1,8 @@
 using System.Numerics;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build.Enums;
-using AABB = vnavmesh.Common.Models.AABB;
-using Matrix4x3 = vnavmesh.Common.Models.Matrix4x3;
+using vnavmesh.Core.Build.Enums;
+using AABB = vnavmesh.Core.Geometry.AABB;
+using Matrix4x3 = vnavmesh.Core.Geometry.Matrix4x3;
 
 namespace vnavmesh.Build.Custom.Extensions;
 

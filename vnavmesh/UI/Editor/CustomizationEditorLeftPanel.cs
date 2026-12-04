@@ -2,12 +2,12 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using vnavmesh.Build.Custom.Editor;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build.Models;
+using vnavmesh.Core.Build.Models;
 using vnavmesh.UI.Debug.Collision;
 using vnavmesh.UI.Debug.Common;
 using vnavmesh.UI.Editor.Types;
-using AABB = vnavmesh.Common.Models.AABB;
-using Matrix4x3 = vnavmesh.Common.Models.Matrix4x3;
+using AABB = vnavmesh.Core.Geometry.AABB;
+using Matrix4x3 = vnavmesh.Core.Geometry.Matrix4x3;
 
 namespace vnavmesh.UI.Editor;
 

@@ -3,8 +3,8 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
-using vnavmesh.Common.Build;
-using vnavmesh.Common.Build.Models;
+using vnavmesh.Core.Build;
+using vnavmesh.Core.Build.Models;
 
 var pipeName     = ReadOption(args, "--pipe");
 var manifestPath = ReadOption(args, "--manifest");

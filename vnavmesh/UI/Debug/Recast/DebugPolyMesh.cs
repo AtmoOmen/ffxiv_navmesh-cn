@@ -1,8 +1,8 @@
 using System.Numerics;
 using DotRecast.Recast;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision.Math;
-using vnavmesh.Common.Extensions;
-using vnavmesh.Common.Utils;
+using vnavmesh.Core.Extensions;
+using vnavmesh.Core.Utils;
 using vnavmesh.UI.Debug.Common;
 using vnavmesh.UI.Debug.Common.Components;
 using vnavmesh.UI.Rendering;

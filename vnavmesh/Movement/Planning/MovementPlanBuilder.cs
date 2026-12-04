@@ -1,5 +1,6 @@
 using Dalamud.Game.ClientState.Conditions;
-using vnavmesh.Query.Models;
+using vnavmesh.Core.Navigation.Enums;
+using vnavmesh.Core.Navigation.Models;
 
 namespace vnavmesh.Movement.Planning;
 
@@ -11,7 +12,7 @@ internal sealed class MovementPlanBuilder
     )
     {
         var segments                      = new List<MovementSegment>();
-        var shouldNormalizeTakeoffSegment = path.RequestedMode == MovementMode.Flight && !IsAirborne;
+        var shouldNormalizeTakeoffSegment = path.RequestedMode == NavigationMode.Flight && !IsAirborne;
 
         if (shouldNormalizeTakeoffSegment)
         {
@@ -19,8 +20,8 @@ internal sealed class MovementPlanBuilder
             (
                 new()
                 {
-                    Kind                = MovementSegmentKind.Takeoff,
-                    MovementMode        = MovementMode.Flight,
+                    Kind                = NavigationSegmentKind.Takeoff,
+                    NavigationMode        = NavigationMode.Flight,
                     CompletionTolerance = 0
                 }
             );
@@ -31,10 +32,10 @@ internal sealed class MovementPlanBuilder
             path.Segments.Select
             (segment =>
                 {
-                    var resolvedSegment = shouldNormalizeTakeoffSegment && segment.SegmentKind == MovementSegmentKind.FlightTraverse ?
+                    var resolvedSegment = shouldNormalizeTakeoffSegment && segment.SegmentKind == NavigationSegmentKind.FlightTraverse ?
                                               NormalizeTakeoffSegment(segment) :
                                               segment;
-                    if (segment.SegmentKind == MovementSegmentKind.FlightTraverse)
+                    if (segment.SegmentKind == NavigationSegmentKind.FlightTraverse)
                         shouldNormalizeTakeoffSegment = false;
                     return BuildSegment(resolvedSegment);
                 }
@@ -59,7 +60,7 @@ internal sealed class MovementPlanBuilder
         var normalizedWaypoints = FlightWaypointNormalizer.NormalizeForTakeoff(segment.Waypoints, segment.StartPosition);
         return new()
         {
-            MovementMode         = segment.MovementMode,
+            NavigationMode         = segment.NavigationMode,
             SegmentKind          = segment.SegmentKind,
             AllowVerticalControl = segment.AllowVerticalControl,
             StartPosition        = segment.StartPosition,
@@ -76,7 +77,7 @@ internal sealed class MovementPlanBuilder
         new()
         {
             Kind                = segment.SegmentKind,
-            MovementMode        = segment.MovementMode,
+            NavigationMode        = segment.NavigationMode,
             StartPosition       = segment.StartPosition,
             CompletionTolerance = segment.CompletionTolerance,
             Waypoints           = [.. segment.Waypoints],

@@ -1,7 +1,7 @@
 using vnavmesh.Build.Custom.Abstractions;
 using vnavmesh.Build.Custom.Attributes;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build.Enums;
+using vnavmesh.Core.Build.Enums;
 
 namespace vnavmesh.Build.Custom.Implementations.Territory.Overworld;
 

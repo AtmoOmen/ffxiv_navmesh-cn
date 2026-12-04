@@ -1,3 +1,4 @@
+using vnavmesh.Core.Navigation.Enums;
 using vnavmesh.Movement.Planning;
 
 namespace vnavmesh.Movement.Execution;

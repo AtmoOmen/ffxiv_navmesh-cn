@@ -8,7 +8,7 @@ using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using FFXIVClientStructs.FFXIV.Client.System.Framework;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Models;
+using vnavmesh.Core.Geometry;
 using vnavmesh.Internal;
 using vnavmesh.UI.Debug.Common;
 using vnavmesh.UI.Debug.Common.Components;

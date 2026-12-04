@@ -4,8 +4,8 @@ using Dalamud.Game.Config;
 using Dalamud.Hooking;
 using Dalamud.Utility.Signatures;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
-using vnavmesh.Common.Extensions;
-using vnavmesh.Common.Models;
+using vnavmesh.Core.Extensions;
+using vnavmesh.Core.Geometry;
 
 namespace vnavmesh.Movement.Interop;
 

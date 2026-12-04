@@ -3,9 +3,9 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using vnavmesh.Build.Custom;
 using vnavmesh.Build.Custom.Editor;
-using vnavmesh.Common.Build;
-using vnavmesh.Common.Build.Enums;
-using vnavmesh.Common.Build.Models;
+using vnavmesh.Core.Build;
+using vnavmesh.Core.Build.Enums;
+using vnavmesh.Core.Build.Models;
 using vnavmesh.UI.Editor.Types;
 
 namespace vnavmesh.UI.Editor;

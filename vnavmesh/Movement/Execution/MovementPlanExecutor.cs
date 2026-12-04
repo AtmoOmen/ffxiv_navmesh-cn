@@ -5,11 +5,12 @@ using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using vnavmesh.Build;
-using vnavmesh.Common.Build;
-using vnavmesh.Common.Extensions;
+using vnavmesh.Core.Build;
+using vnavmesh.Core.Extensions;
 using vnavmesh.Internal;
 using vnavmesh.Movement.Drivers;
 using vnavmesh.Movement.Interop;
+using vnavmesh.Core.Navigation.Enums;
 using vnavmesh.Movement.Planning;
 using vnavmesh.Query;
 
@@ -190,25 +191,25 @@ public sealed class MovementPlanExecutor : IDisposable
         }
 
         var requestedMode = ignoreDeltaY ?
-                                MovementMode.Ground :
-                                MovementMode.Flight;
+                                NavigationMode.Ground :
+                                NavigationMode.Flight;
         var resolvedGoal = goalPosition ?? waypoints[^1];
         var resolvedDestinationTolerance = destTolerance > 0 ?
                                                destTolerance :
                                                tolerance ?? ConsumeNextTolerance();
         var segments = new List<MovementSegment>();
-        var normalizedWaypoints = requestedMode == MovementMode.Flight && !IsAirborne ?
+        var normalizedWaypoints = requestedMode == NavigationMode.Flight && !IsAirborne ?
                                       FlightWaypointNormalizer.NormalizeForTakeoff(waypoints, Service.ObjectTable.LocalPlayer?.Position ?? waypoints[0]) :
                                       waypoints.ToList();
 
-        if (requestedMode == MovementMode.Flight && !IsAirborne)
+        if (requestedMode == NavigationMode.Flight && !IsAirborne)
         {
             segments.Add
             (
                 new()
                 {
-                    Kind                = MovementSegmentKind.Takeoff,
-                    MovementMode        = MovementMode.Flight,
+                    Kind                = NavigationSegmentKind.Takeoff,
+                    NavigationMode        = NavigationMode.Flight,
                     CompletionTolerance = 0
                 }
             );
@@ -216,19 +217,19 @@ public sealed class MovementPlanExecutor : IDisposable
 
         segments.Add
         (
-            requestedMode == MovementMode.Flight ?
+            requestedMode == NavigationMode.Flight ?
                 new MovementSegment
                 {
-                    Kind                = MovementSegmentKind.FlightTraverse,
-                    MovementMode        = MovementMode.Flight,
+                    Kind                = NavigationSegmentKind.FlightTraverse,
+                    NavigationMode        = NavigationMode.Flight,
                     CompletionTolerance = 0,
                     StartPosition       = Service.ObjectTable.LocalPlayer?.Position ?? normalizedWaypoints[0],
                     Waypoints           = normalizedWaypoints
                 } :
                 new MovementSegment
                 {
-                    Kind                = MovementSegmentKind.GroundTraverse,
-                    MovementMode        = MovementMode.Ground,
+                    Kind                = NavigationSegmentKind.GroundTraverse,
+                    NavigationMode        = NavigationMode.Ground,
                     CompletionTolerance = 0,
                     StartPosition       = Service.ObjectTable.LocalPlayer?.Position ?? normalizedWaypoints[0],
                     Waypoints           = normalizedWaypoints
@@ -409,8 +410,8 @@ public sealed class MovementPlanExecutor : IDisposable
         var context = BuildContextForCurrentSegment(previousPosition);
         var nextWaypointIndex = context.Segment.Kind switch
         {
-            MovementSegmentKind.GroundTraverse => WaypointProgression.ConsumeGroundWaypoints(context),
-            MovementSegmentKind.FlightTraverse => WaypointProgression.ConsumeFlightWaypoints(context),
+            NavigationSegmentKind.GroundTraverse => WaypointProgression.ConsumeGroundWaypoints(context),
+            NavigationSegmentKind.FlightTraverse => WaypointProgression.ConsumeFlightWaypoints(context),
             _                                  => -1
         };
 
@@ -423,10 +424,10 @@ public sealed class MovementPlanExecutor : IDisposable
         MovementExecutionContext context
     )
     {
-        if (context.Segment.Kind == MovementSegmentKind.FlightTraverse && !IsAirborne && context.TryGetFirstElevatedRemainingWaypoint(TAKEOFF_RESUME_DELTA_Y, out _))
+        if (context.Segment.Kind == NavigationSegmentKind.FlightTraverse && !IsAirborne && context.TryGetFirstElevatedRemainingWaypoint(TAKEOFF_RESUME_DELTA_Y, out _))
             return takeoffDriver;
 
-        return context.Segment.Kind == MovementSegmentKind.Takeoff ?
+        return context.Segment.Kind == NavigationSegmentKind.Takeoff ?
                    takeoffDriver :
                    traverseDriver;
     }

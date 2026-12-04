@@ -1,12 +1,12 @@
 using System.Numerics;
 using vnavmesh.Build.Custom.Abstractions;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build;
-using vnavmesh.Common.Build.Ground;
-using vnavmesh.Common.Build.Ground.Enums;
-using vnavmesh.Common.Build.Models;
+using vnavmesh.Core.Build;
+using vnavmesh.Core.Build.Ground;
+using vnavmesh.Core.Build.Ground.Enums;
+using vnavmesh.Core.Build.Models;
 using vnavmesh.Internal;
-using Matrix4x3 = vnavmesh.Common.Models.Matrix4x3;
+using Matrix4x3 = vnavmesh.Core.Geometry.Matrix4x3;
 
 namespace vnavmesh.Build.Custom.Editor;
 

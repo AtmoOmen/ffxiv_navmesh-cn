@@ -2,10 +2,10 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using DotRecast.Recast;
-using vnavmesh.Common.Build.Enums;
-using vnavmesh.Common.Build.Ground;
-using vnavmesh.Common.Build.Ground.Enums;
-using vnavmesh.Common.Build.Ground.Models;
+using vnavmesh.Core.Build.Enums;
+using vnavmesh.Core.Build.Ground;
+using vnavmesh.Core.Build.Ground.Enums;
+using vnavmesh.Core.Build.Ground.Models;
 
 namespace vnavmesh.Build.Custom.Editor;
 
@@ -228,15 +228,15 @@ internal static class CustomizationDraftExporter
         if (context.NeedsRcPartition)
             Line(sb, 0, "using DotRecast.Recast;");
         if (context.NeedsAabb || context.NeedsMatrix)
-            Line(sb, 0, "using vnavmesh.Common.Models;");
+            Line(sb, 0, "using vnavmesh.Core.Geometry;");
         if (context.NeedsNavmeshRuntime)
-            Line(sb, 0, "using vnavmesh.Common.Build.Ground;");
+            Line(sb, 0, "using vnavmesh.Core.Build.Ground;");
         if (context.NeedsNavmeshBuild)
-            Line(sb, 0, "using vnavmesh.Common.Build;");
+            Line(sb, 0, "using vnavmesh.Core.Build;");
         if (context.HasScene)
-            Line(sb, 0, "using vnavmesh.Common.Build.Enums;");
+            Line(sb, 0, "using vnavmesh.Core.Build.Enums;");
         if (context.NeedsInstanceHelpers || context.NeedsLocalBoundsHelpers)
-            Line(sb, 0, "using vnavmesh.Common.Build.Models;");
+            Line(sb, 0, "using vnavmesh.Core.Build.Models;");
         Line(sb, 0, "using vnavmesh.Build.Custom.Abstractions;");
         if (context.HasSettings || context.NeedsSceneExtensions)
             Line(sb, 0, "using vnavmesh.Build.Custom.Extensions;");

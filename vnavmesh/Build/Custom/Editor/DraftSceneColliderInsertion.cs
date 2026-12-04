@@ -1,5 +1,5 @@
 using System.Numerics;
-using vnavmesh.Common.Build.Enums;
+using vnavmesh.Core.Build.Enums;
 
 namespace vnavmesh.Build.Custom.Editor;
 

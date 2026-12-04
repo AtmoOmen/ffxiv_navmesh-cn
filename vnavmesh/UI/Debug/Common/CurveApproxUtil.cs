@@ -1,6 +1,6 @@
 using System.Numerics;
-using vnavmesh.Common.Extensions;
-using vnavmesh.Common.Models;
+using vnavmesh.Core.Extensions;
+using vnavmesh.Core.Geometry;
 
 namespace vnavmesh.UI.Debug.Common;
 

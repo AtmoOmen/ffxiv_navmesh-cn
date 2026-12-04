@@ -1,6 +1,6 @@
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision.Math;
-using vnavmesh.Common.Extensions;
+using vnavmesh.Core.Extensions;
 using vnavmesh.UI.Debug.Common;
 using vnavmesh.UI.Rendering;
 using Vector3 = System.Numerics.Vector3;

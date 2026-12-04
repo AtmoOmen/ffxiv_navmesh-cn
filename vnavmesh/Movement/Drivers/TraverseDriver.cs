@@ -1,7 +1,8 @@
 using System.Numerics;
-using vnavmesh.Common.Extensions;
-using vnavmesh.Common.Models;
+using vnavmesh.Core.Extensions;
+using vnavmesh.Core.Geometry;
 using vnavmesh.Movement.Execution;
+using vnavmesh.Core.Navigation.Enums;
 using vnavmesh.Movement.Planning;
 
 namespace vnavmesh.Movement.Drivers;
@@ -45,8 +46,8 @@ internal sealed class TraverseDriver : IMovementSegmentDriver
         MovementExecutionContext context
     ) => context.Segment.Kind switch
     {
-        MovementSegmentKind.GroundTraverse => WaypointProgression.ConsumeGroundWaypoints(context),
-        MovementSegmentKind.FlightTraverse => WaypointProgression.ConsumeFlightWaypoints(context),
+        NavigationSegmentKind.GroundTraverse => WaypointProgression.ConsumeGroundWaypoints(context),
+        NavigationSegmentKind.FlightTraverse => WaypointProgression.ConsumeFlightWaypoints(context),
         _                                  => -1
     };
 
@@ -61,7 +62,7 @@ internal sealed class TraverseDriver : IMovementSegmentDriver
         (
             desired,
             context.MovementAllowed,
-            context.Segment.Kind == MovementSegmentKind.FlightTraverse,
+            context.Segment.Kind == NavigationSegmentKind.FlightTraverse,
             context.Config.AlignCameraToMovement,
             Angle.FromDirectionXZ(delta) + 180.Degrees(),
             context.Config.AlignCameraHeight.Degrees(),

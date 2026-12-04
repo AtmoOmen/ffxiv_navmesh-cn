@@ -2,8 +2,8 @@
 using vnavmesh.Build.Custom.Attributes;
 using vnavmesh.Build.Custom.Extensions;
 using vnavmesh.Build.Scene;
-using vnavmesh.Common.Build.Enums;
-using AABB = vnavmesh.Common.Models.AABB;
+using vnavmesh.Core.Build.Enums;
+using AABB = vnavmesh.Core.Geometry.AABB;
 
 namespace vnavmesh.Build.Custom.Implementations.Territory.Dungeon;
 

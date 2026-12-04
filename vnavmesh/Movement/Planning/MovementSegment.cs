@@ -1,12 +1,13 @@
 using System.Numerics;
-using vnavmesh.Query.Ground.Models;
+using vnavmesh.Core.Navigation.Enums;
+using vnavmesh.Core.Navigation.Ground.Models;
 
 namespace vnavmesh.Movement.Planning;
 
 internal sealed class MovementSegment
 {
-    public required MovementSegmentKind    Kind                { get; init; }
-    public required MovementMode           MovementMode        { get; init; }
+    public required NavigationSegmentKind    Kind                { get; init; }
+    public required NavigationMode           NavigationMode        { get; init; }
     public          Vector3                StartPosition       { get; init; }
     public          float                  CompletionTolerance { get; init; }
     public          IReadOnlyList<Vector3> Waypoints           { get; init; } = [];

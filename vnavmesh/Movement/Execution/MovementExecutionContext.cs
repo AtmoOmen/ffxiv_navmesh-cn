@@ -1,6 +1,7 @@
 using System.Numerics;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using vnavmesh.Internal;
+using vnavmesh.Core.Navigation.Enums;
 using vnavmesh.Movement.Planning;
 using vnavmesh.Query;
 

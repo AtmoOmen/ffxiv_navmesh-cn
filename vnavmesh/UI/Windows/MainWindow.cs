@@ -1,51 +1,42 @@
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
-using vnavmesh.Build;
-using vnavmesh.Internal;
-using vnavmesh.Movement;
-using vnavmesh.Movement.Execution;
 using vnavmesh.UI.Debug.Collision;
 using vnavmesh.UI.Debug.Common;
 using vnavmesh.UI.Debug.Layout;
 using vnavmesh.UI.Debug.Mesh;
 using vnavmesh.UI.Editor;
+using vnavmesh.UI.Views;
 
 namespace vnavmesh.UI.Windows;
 
-public class MainWindow : Window, IDisposable
+internal sealed class MainWindow : Window
 {
-    private readonly PluginConfig            config;
-    private readonly MovementPlanExecutor    movementExecutor;
-    private readonly DebugDrawer             debugDrawer = new();
+    private readonly DebugDrawer             debugDrawer;
+    private readonly SettingsView            settingsView;
+    private readonly WaypointOverlayRenderer waypointOverlay;
+    private readonly DebugLayout             debugLayout;
     private readonly DebugGameCollision      debugGameColl;
     private readonly DebugNavmeshManager     debugNavmeshManager;
     private readonly CustomizationEditorView customizationEditor;
-    private readonly DebugLayout             debugLayout;
 
     public MainWindow
     (
-        PluginConfig         config,
-        PluginPaths          paths,
-        NavmeshManager       manager,
-        MovementPlanExecutor movementExecutor,
-        AsyncMoveRequest     move
+        DebugDrawer             debugDrawer,
+        SettingsView            settingsView,
+        WaypointOverlayRenderer waypointOverlay,
+        DebugLayout             debugLayout,
+        DebugGameCollision      debugGameColl,
+        DebugNavmeshManager     debugNavmeshManager,
+        CustomizationEditorView customizationEditor
     ) : base($"vnavmesh {Plugin.Version}###vnavmesh.MainWindow")
     {
-        this.config           = config;
-        this.movementExecutor = movementExecutor;
-        debugGameColl         = new(config, debugDrawer);
-        debugNavmeshManager   = new(debugDrawer, manager, movementExecutor, move);
-        customizationEditor   = new(config, debugDrawer, debugGameColl, manager, paths.ConfigDirectory);
-        debugLayout           = new(debugDrawer, debugGameColl);
-    }
-
-    public void Dispose()
-    {
-        debugLayout.Dispose();
-        customizationEditor.Dispose();
-        debugNavmeshManager.Dispose();
-        debugGameColl.Dispose();
-        debugDrawer.Dispose();
+        this.debugDrawer         = debugDrawer;
+        this.settingsView        = settingsView;
+        this.waypointOverlay     = waypointOverlay;
+        this.debugLayout         = debugLayout;
+        this.debugGameColl       = debugGameColl;
+        this.debugNavmeshManager = debugNavmeshManager;
+        this.customizationEditor = customizationEditor;
     }
 
     public void StartFrame() =>
@@ -55,38 +46,20 @@ public class MainWindow : Window, IDisposable
     {
         debugGameColl.DrawVisualizers();
         debugNavmeshManager.DrawRenderedPaths();
-
-        if (config.ShowWaypoints)
-        {
-            var player = Service.ObjectTable.LocalPlayer;
-
-            if (player != null)
-            {
-                var from  = player.Position;
-                var color = 0xff00ff00;
-
-                foreach (var to in movementExecutor.Waypoints)
-                {
-                    debugDrawer.DrawWorldLine(from, to, color);
-                    debugDrawer.DrawWorldPointFilled(to, 3, 0xff0000ff);
-                    from  = to;
-                    color = 0xff00ffff;
-                }
-            }
-        }
-
+        waypointOverlay.Draw();
         debugDrawer.EndFrame();
     }
 
     public override void Draw()
     {
         using var tabs = ImRaii.TabBar("Tabs");
-        if (!tabs) return;
+        if (!tabs)
+            return;
 
         using (var tab = ImRaii.TabItem("配置"))
         {
             if (tab)
-                config.Draw();
+                settingsView.Draw();
         }
 
         using (var tab = ImRaii.TabItem("布局"))

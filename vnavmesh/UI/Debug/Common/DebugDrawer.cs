@@ -5,7 +5,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Control;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Kernel;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision.Math;
 using SharpDX;
-using vnavmesh.Common.Extensions;
+using vnavmesh.Core.Extensions;
 using vnavmesh.UI.Rendering;
 using Vector2 = System.Numerics.Vector2;
 using Vector3 = System.Numerics.Vector3;

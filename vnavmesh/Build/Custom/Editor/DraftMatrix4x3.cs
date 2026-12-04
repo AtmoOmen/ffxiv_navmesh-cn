@@ -1,5 +1,5 @@
 using System.Numerics;
-using vnavmesh.Common.Models;
+using vnavmesh.Core.Geometry;
 
 namespace vnavmesh.Build.Custom.Editor;
 

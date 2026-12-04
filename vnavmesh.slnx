@@ -9,13 +9,16 @@
     <Project Path="DotRecast/src/DotRecast.Detour/DotRecast.Detour.csproj" />
     <Project Path="DotRecast/src/DotRecast.Recast/DotRecast.Recast.csproj" />
   </Folder>
-  <Project Path="vnavmesh.Common/vnavmesh.Common.csproj">
+  <Project Path="vnavmesh.Core/vnavmesh.Core.csproj">
     <Platform Project="x64" />
   </Project>
   <Project Path="vnavmesh.Worker/vnavmesh.Worker.csproj">
     <Platform Project="x64" />
   </Project>
   <Project Path="vnavmesh/vnavmesh.csproj">
+    <Platform Project="x64" />
+  </Project>
+  <Project Path="vnavmesh.Tests/vnavmesh.Tests.csproj">
     <Platform Project="x64" />
   </Project>
 </Solution>
