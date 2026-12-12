@@ -1,5 +1,4 @@
 using DotRecast.Recast;
-using vnavmesh.Core.Build.Ground;
 using vnavmesh.Core.Build.Ground.Enums;
 
 namespace vnavmesh.Build.Custom.Editor;
@@ -33,4 +32,11 @@ public sealed class DraftBuildSettingsOverrides
     public int?           GroundTileCountMax;
     public float?         VolumeCellSize;
     public float?         VolumeCellHeight;
+    public float?         VolumeVerticalPadding;
+    public float?         VolumeWallThickenNormalYThreshold;
+    public int?           VolumeWallThickenHorizontalRadius;
+    public float?         VolumeThinWallStripNormalYThreshold;
+    public float?         VolumeThinWallStripMaxProjectedThickness;
+    public float?         VolumeThinWallStripBaseRadius;
+    public float?         VolumeThinWallStripExtraPadding;
 }

@@ -7,7 +7,7 @@ using vnavmesh.Core.Build;
 namespace vnavmesh.Build.Custom.Editor;
 
 [CustomizationIgnore]
-public sealed class CustomizationDraftCustomization
+public class CustomizationDraftCustomization
 (
     NavmeshCustomization baseCustomization,
     CustomizationDraft   draft
@@ -52,9 +52,9 @@ public sealed class CustomizationDraftCustomization
     {
         BaseCustomization.ApplyBuildSettings(definition, settings);
         var profile = new NavmeshBuildProfile();
-        CustomizationDraftApplier.ApplyBuildProfile(profile, Draft);
+        DraftOverrides<DraftBuildProfileOverrides, NavmeshBuildProfile>.Apply(Draft.BuildProfile, profile);
         profile.ApplyTo(settings);
-        CustomizationDraftApplier.ApplyBuildSettings(settings, Draft);
+        DraftOverrides<DraftBuildSettingsOverrides, NavmeshSettings>.Apply(Draft.BuildSettings, settings);
     }
 
     public override void CustomizeScene
@@ -73,7 +73,7 @@ public sealed class CustomizationDraftCustomization
     )
     {
         BaseCustomization.CustomizeBuildProfile(definition, profile);
-        CustomizationDraftApplier.ApplyBuildProfile(profile, Draft);
+        DraftOverrides<DraftBuildProfileOverrides, NavmeshBuildProfile>.Apply(Draft.BuildProfile, profile);
     }
 
     public override void CustomizeBuildSettings
@@ -83,7 +83,7 @@ public sealed class CustomizationDraftCustomization
     )
     {
         BaseCustomization.CustomizeBuildSettings(definition, settings);
-        CustomizationDraftApplier.ApplyBuildSettings(settings, Draft);
+        DraftOverrides<DraftBuildSettingsOverrides, NavmeshSettings>.Apply(Draft.BuildSettings, settings);
     }
 
     public override void CustomizeSettings

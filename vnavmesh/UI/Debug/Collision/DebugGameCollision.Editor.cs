@@ -3,52 +3,66 @@ using System.Runtime.InteropServices;
 using Dalamud.Interface.Utility;
 using FFXIVClientStructs.FFXIV.Client.System.Framework;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision;
+using vnavmesh.Build.Scene;
+using vnavmesh.Core.Build.Models;
+using SceneMesh = vnavmesh.Core.Build.Models.Mesh;
 
 namespace vnavmesh.UI.Debug.Collision;
 
 public unsafe partial class DebugGameCollision
 {
-    public bool TryGetMouseRaycastHit
-    (
-        out RaycastHit hit
-    )
+    internal Vector2 EditorRenderDistance => new(_renderHorizontalDistance, _renderVerticalDistance);
+
+    internal bool TryPreviewSurface(Vector3 direction, uint color, out Vector3 point)
     {
+        point = default;
         var module = Framework.Instance()->BGCollisionModule;
-
-        if (!TryGetViewportCursorPosition(out var screenPos))
-        {
-            hit = default;
+        if (module               == null ||
+            module->SceneManager == null)
             return false;
-        }
 
-        if (module == null || module->SceneManager == null)
+        var origin = new Vector4(_dd.Origin, 1);
+        var filter = new RaycastMaterialFilter
         {
-            hit = default;
-            return false;
-        }
-
-        var index        = 0;
-        var found        = false;
-        var best         = new RaycastHit();
-        var bestDistance = float.MaxValue;
+            Mask  = _materialMask.Raw,
+            Value = _materialId.Raw
+        };
+        var distance = 100000f;
+        var parameters = new RaycastParams
+        {
+            Origin         = &origin,
+            Direction      = &direction,
+            MaxDistance    = &distance,
+            MaterialFilter = &filter
+        };
+        var best    = new RaycastHit();
+        var nearest = float.PositiveInfinity;
 
         foreach (var scene in module->SceneManager->Scenes)
         {
-            if (TryRaycastScene(scene, index, screenPos, out var candidate) && candidate.Distance < bestDistance)
-            {
-                found        = true;
-                best         = candidate;
-                bestDistance = candidate.Distance;
-            }
+            var candidate = new RaycastHit();
+            if (!scene->Raycast(&candidate, _shownLayers.Raw, &parameters) ||
+                candidate.Distance >= nearest)
+                continue;
 
-            ++index;
+            best    = candidate;
+            nearest = candidate.Distance;
         }
 
-        hit = best;
-        return found;
+        if (!float.IsFinite(nearest))
+            return false;
+
+        point = best.Point;
+        VisualizeCollider(best.Object, default, default, false);
+        if (best.V1 != best.V2 &&
+            best.V2 != best.V3 &&
+            best.V3 != best.V1)
+            _dd.DrawWorldTriangle(best.V1, best.V2, best.V3, color, 3);
+
+        return true;
     }
 
-    private static bool TryGetViewportCursorPosition
+    internal static bool TryGetViewportCursorPosition
     (
         out Vector2 screenPos
     )
@@ -61,41 +75,48 @@ public unsafe partial class DebugGameCollision
 
         screenPos = new Vector2(cursor.X, cursor.Y) - ImGuiHelpers.MainViewport.Pos;
         var windowSize = ImGuiHelpers.MainViewport.Size;
-        return screenPos.X >= 0 && screenPos.X <= windowSize.X && screenPos.Y >= 0 && screenPos.Y <= windowSize.Y;
+        return screenPos.X >= 0           &&
+               screenPos.X < windowSize.X &&
+               screenPos.Y >= 0           &&
+               screenPos.Y < windowSize.Y;
     }
 
-    private bool TryRaycastScene
-    (
-        SceneWrapper*  scene,
-        int            index,
-        Vector2        screenPos,
-        out RaycastHit hit
-    )
+    internal void VisualizeInstance(SceneMesh mesh, MeshInstance instance, Vector4 color)
     {
-        var clipPos = new Vector3((2 * screenPos.X / _dd.ViewportSize.X) - 1, 1 - (2 * screenPos.Y / _dd.ViewportSize.Y), 1);
-        Matrix4x4.Invert(_dd.ViewProj, out var invViewProj);
-        var cameraPosAtPlaneP = Vector4.Transform(clipPos, invViewProj);
-        var cameraPosAtPlane = new Vector3
-            (cameraPosAtPlaneP.X / cameraPosAtPlaneP.W, cameraPosAtPlaneP.Y / cameraPosAtPlaneP.W, cameraPosAtPlaneP.Z / cameraPosAtPlaneP.W);
-        var   dir     = Vector3.Normalize(cameraPosAtPlane - _dd.Origin);
-        float maxDist = 100000;
-        var   filter  = new RaycastMaterialFilter { Mask = _materialMask.Raw, Value = _materialId.Raw };
-        var   result  = new RaycastHit();
-        var   sphere  = new Vector4(_dd.Origin, 1);
-        var   arg     = new RaycastParams { Origin = &sphere, Direction = &dir, MaxDistance = &maxDist, MaterialFilter = &filter };
+        if (!IsBoundsWithinEditorRenderDistance(instance.WorldBounds.ToGame()))
+            return;
 
-        if (scene->Raycast(&result, _shownLayers.Raw, &arg))
+        var renderer = GetDynamicMeshes();
+        var world    = instance.WorldTransform.ToGame();
+        var player   = Service.ObjectTable.LocalPlayer?.Position;
+
+        foreach (var part in mesh.PartSpan)
         {
-            hit = result;
-            return true;
-        }
+            if (part.Primitives.Count == 0 ||
+                (player.HasValue &&
+                 !IsLocalBoundsWithinRenderDistance
+                     (ref world, part.LocalBounds.Min, part.LocalBounds.Max, player.Value, _renderHorizontalDistance, _renderVerticalDistance)))
+                continue;
 
-        hit = default;
-        return false;
+            if (!CanAddDynamicMesh(renderer, part.Vertices.Count, part.Primitives.Count, 1))
+                break;
+
+            var firstVertex    = renderer.NumVertices;
+            var firstPrimitive = renderer.NumPrimitives;
+            var firstInstance  = renderer.NumInstances;
+            foreach (var vertex in part.VertexSpan)
+                renderer.AddVertex(vertex);
+            foreach (var primitive in part.PrimitiveSpan)
+                renderer.AddTriangle(primitive.V1, primitive.V3, primitive.V2);
+
+            renderer.AddInstance(new(world, color));
+            renderer.AddMesh(firstVertex, firstPrimitive, part.Primitives.Count, firstInstance, 1);
+        }
     }
 
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern bool GetCursorPos
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos
     (
         out CursorPoint point
     );

@@ -1,506 +1,164 @@
-using DotRecast.Detour;
-using DotRecast.Recast;
 using vnavmesh.Build.Custom.Abstractions;
 using vnavmesh.Build.Scene;
 using vnavmesh.Core.Build;
-using vnavmesh.Core.Build.Flight;
-using vnavmesh.Core.Utils;
-using vnavmesh.Internal;
-using vnavmesh.Query;
-using vnavmesh.Core.Navigation.Flight;
 
 namespace vnavmesh.Build.Custom.Editor;
 
-internal class CustomizationPreviewBuilder
+internal sealed class CustomizationPreviewBuilder
 (
-    NavmeshManager manager,
-    PluginConfig   config
+    NavmeshManager manager
 ) : IDisposable
 {
-    public enum State
+    public enum Operation
     {
-        NotBuilt,
-        InProgress,
-        Failed,
-        Ready
+        Original,
+        Extract,
+        Build,
+        Import
     }
 
-    public class IntermediateData
+    public sealed record Result
     (
-        int numTilesX,
-        int numTilesZ
-    )
+        Operation           Mode,
+        SceneExtractor      Extractor,
+        Navmesh?            Navigation,
+        CustomizationDraft? Imported
+    );
+
+    private CancellationTokenSource? cancellation;
+    private Task<Result>?            pending;
+    private BuildProgress            progress = new();
+
+    private sealed class BuildProgress
     {
-        public int                 NumTilesX = numTilesX;
-        public int                 NumTilesZ = numTilesZ;
-        public RcBuilderResult?[,] Tiles     = new RcBuilderResult?[numTilesX, numTilesZ];
+        public volatile float Value;
     }
 
-    private sealed class PreviewResult
+    public bool  Running  => pending != null;
+    public float Progress => progress.Value;
+
+    public void Start(Operation mode, SceneDefinition scene, CustomizationDraft draft)
     {
-        public required SceneDefinition                       Scene                 { get; init; }
-        public required SceneExtractor                        Extractor             { get; init; }
-        public          Navmesh?                              NavmeshData           { get; init; }
-        public          NavmeshQuery?                         Query                 { get; init; }
-        public          IntermediateData?                     Intermediates         { get; init; }
-        public          NavmeshBuilder.BuildTelemetrySummary? BuildTelemetry        { get; init; }
-        public          bool                                  NavmeshOwnedByManager { get; set; }
-    }
-
-    private readonly Lock stateLock = new();
-
-    private PreviewResult?           publishedResult;
-    private CancellationTokenSource? cancelSource;
-    private Exception?               lastError;
-    private int                      generation;
-    private State                    currentState;
-    private float                    buildProgress = -1f;
-
-    public float BuildProgress => Volatile.Read(ref buildProgress);
-
-    public State CurrentState
-    {
-        get
+        Cancel();
+        cancellation = new();
+        var token   = cancellation.Token;
+        var tracker = progress = new();
+        var customization = mode switch
         {
-            lock (stateLock)
-            {
-                return currentState;
-            }
-        }
-    }
-
-    public SceneDefinition? Scene
-    {
-        get
-        {
-            lock (stateLock)
-            {
-                return publishedResult?.Scene;
-            }
-        }
-    }
-
-    public SceneExtractor? Extractor
-    {
-        get
-        {
-            lock (stateLock)
-            {
-                return publishedResult?.Extractor;
-            }
-        }
-    }
-
-    public IntermediateData? Intermediates
-    {
-        get
-        {
-            lock (stateLock)
-            {
-                return publishedResult?.Intermediates;
-            }
-        }
-    }
-
-    public NavmeshQuery? Query
-    {
-        get
-        {
-            lock (stateLock)
-            {
-                return publishedResult?.Query;
-            }
-        }
-    }
-
-    public DtNavMesh? Navmesh
-    {
-        get
-        {
-            lock (stateLock)
-            {
-                return publishedResult?.NavmeshData?.Mesh;
-            }
-        }
-    }
-
-    public DtNavMeshQuery? MeshQuery
-    {
-        get
-        {
-            lock (stateLock)
-            {
-                return publishedResult?.Query?.MeshQuery;
-            }
-        }
-    }
-
-    public VoxelMap? Volume
-    {
-        get
-        {
-            lock (stateLock)
-            {
-                return publishedResult?.NavmeshData?.Volume;
-            }
-        }
-    }
-
-    public VoxelPathfind? VolumeQuery
-    {
-        get
-        {
-            lock (stateLock)
-            {
-                return publishedResult?.Query?.VolumeQuery;
-            }
-        }
-    }
-
-    public NavmeshBuilder.BuildTelemetrySummary? BuildTelemetry
-    {
-        get
-        {
-            lock (stateLock)
-            {
-                return publishedResult?.BuildTelemetry;
-            }
-        }
-    }
-
-    public Exception? LastError
-    {
-        get
-        {
-            lock (stateLock)
-            {
-                return lastError;
-            }
-        }
-    }
-
-    public void Dispose() =>
-        Clear();
-
-    public void RebuildFromActiveLayout
-    (
-        NavmeshCustomization customization,
-        bool                 includeTiles
-    )
-    {
-        var scene = new SceneDefinition();
-        scene.FillFromActiveLayout();
-        Rebuild(scene, customization, includeTiles);
-    }
-
-    public void Rebuild
-    (
-        SceneDefinition      scene,
-        NavmeshCustomization customization,
-        bool                 includeTiles
-    )
-    {
-        Clear();
-
-        var requestGeneration = Interlocked.Increment(ref generation);
-        var requestScene      = CloneScene(scene);
-        var requestCancel     = new CancellationTokenSource();
-
-        lock (stateLock)
-        {
-            cancelSource = requestCancel;
-            currentState = State.InProgress;
-            lastError    = null;
-            Volatile.Write(ref buildProgress, 0f);
-            _ = Task.Run(() => BuildPreviewAsync(requestGeneration, requestScene, customization, includeTiles, requestCancel.Token), requestCancel.Token);
-        }
-
-        Service.Log.Debug("[navmesh] schedule async preview build");
-    }
-
-    public void Publish
-    (
-        SceneDefinition scene,
-        SceneExtractor  extractor,
-        Navmesh         navmesh
-    )
-    {
-        Clear();
-
-        var query = new NavmeshQuery(navmesh, config);
-        var result = new PreviewResult
-        {
-            Scene          = CloneScene(scene),
-            Extractor      = extractor,
-            NavmeshData    = navmesh,
-            Query          = query,
-            Intermediates  = null,
-            BuildTelemetry = null
+            Operation.Import   => NavmeshCustomizationRegistry.GetForScene(scene),
+            Operation.Original => new NavmeshCustomization(),
+            _                  => NavmeshCustomizationRegistry.GetForScene(scene, new CustomizationDraftCustomization(new(), draft.Clone()))
         };
 
-        Service.Framework.Run
-        (() =>
+        pending = Task.Run
+        (
+            async () =>
             {
-                lock (stateLock)
+                var extractor = new SceneExtractor(scene);
+                token.ThrowIfCancellationRequested();
+                customization.CustomizeScene(extractor);
+                if (mode is Operation.Extract or Operation.Original)
+                    return new Result(mode, extractor, null, null);
+
+                var settings = customization.GetBuildSettings(scene);
+                settings.Flyable              = customization.IsFlyingSupported(scene);
+                settings.CustomizationVersion = customization.Version;
+                settings.OffMeshConnections.AddRange(OffMeshConnectionMetadataRegistry.Collect(customization));
+                var signature = NavmeshBuilder.ComputeBuildSignature(extractor, settings);
+                token.ThrowIfCancellationRequested();
+                var navigation = await manager.BuildExternalNavmesh
+                                 (
+                                     $"editor-{scene.TerritoryID}-{Guid.NewGuid():N}",
+                                     extractor,
+                                     settings,
+                                     settings.CustomizationVersion,
+                                     signature,
+                                     value => tracker.Value = Math.Clamp((float)value, 0, 1),
+                                     token
+                                 );
+
+                try
                 {
-                    manager.ReplaceMesh(navmesh);
-                    result.NavmeshOwnedByManager = true;
-                    publishedResult              = result;
-                    currentState                 = State.Ready;
+                    token.ThrowIfCancellationRequested();
+                    navigation.RegisterBuildTimeOffMeshConnections(settings.OffMeshConnections);
+                    customization.CustomizeMesh(navigation, [.. scene.FestivalLayers]);
+
+                    if (mode == Operation.Import)
+                    {
+                        var imported = CustomizationDraftSeedBuilder.Capture(scene, extractor, customization, navigation, token);
+                        navigation.ReleaseRetainedState();
+                        return new Result(mode, extractor, null, imported);
+                    }
+
+                    navigation.PrepareForQueries();
+                    return new Result
+                    (
+                        mode,
+                        extractor,
+                        navigation with
+                        {
+                            CustomizationApplied = true
+                        },
+                        null
+                    );
                 }
-            }
+                catch
+                {
+                    navigation.ReleaseRetainedState();
+                    throw;
+                }
+            },
+            token
         );
     }
 
-    public void Clear()
+    public Result? Poll()
     {
-        CancellationTokenSource? oldCancel;
-        PreviewResult?           oldResult;
+        if (pending is not { IsCompleted: true } completed)
+            return null;
 
-        lock (stateLock)
-        {
-            Interlocked.Increment(ref generation);
+        pending = null;
+        cancellation?.Dispose();
+        cancellation = null;
+        if (completed.Exception is { } failure)
+            throw failure.GetBaseException();
 
-            oldCancel    = cancelSource;
-            cancelSource = null;
-
-            currentState = State.NotBuilt;
-            lastError    = null;
-            Volatile.Write(ref buildProgress, -1f);
-            oldResult       = publishedResult;
-            publishedResult = null;
-        }
-
-        oldCancel?.Cancel();
-        oldCancel?.Dispose();
-        ReleasePreviewResult(oldResult);
+        return completed.IsCompletedSuccessfully ?
+                   completed.Result :
+                   null;
     }
 
-    private async Task BuildPreviewAsync
-    (
-        int                  requestGeneration,
-        SceneDefinition      scene,
-        NavmeshCustomization customization,
-        bool                 includeTiles,
-        CancellationToken    cancel
-    )
+    public void Dispose() => Cancel();
+
+    public void Cancel()
+    {
+        if (pending == null)
+            return;
+
+        cancellation!.Cancel();
+        _            = DiscardAsync(pending, cancellation);
+        cancellation = null;
+        pending      = null;
+    }
+
+    private static async Task DiscardAsync(Task<Result> task, CancellationTokenSource source)
     {
         try
         {
-            var            timer  = StopWatchTimer.Create();
-            var            result = await CreatePreviewResult(requestGeneration, scene, customization, includeTiles, cancel);
-            PreviewResult? oldResult;
-
-            if (result.NavmeshData != null)
-            {
-                var replaced = false;
-                await Service.Framework.Run
-                (
-                    () =>
-                    {
-                        if (requestGeneration != generation || cancel.IsCancellationRequested)
-                            return;
-
-                        manager.ReplaceMesh(result.NavmeshData);
-                        replaced = true;
-                    },
-                    cancel
-                );
-
-                if (!replaced)
-                {
-                    ReleasePreviewResult(result);
-                    return;
-                }
-
-                result.NavmeshOwnedByManager = true;
-            }
-
-            lock (stateLock)
-            {
-                if (requestGeneration != generation || cancel.IsCancellationRequested)
-                {
-                    ReleasePreviewResult(result);
-                    return;
-                }
-
-                oldResult       = publishedResult;
-                publishedResult = result;
-                lastError       = null;
-                currentState    = State.Ready;
-                Volatile.Write(ref buildProgress, -1f);
-                manager.ExternalBuildProgress = -1f;
-
-                cancelSource?.Dispose();
-                cancelSource = null;
-            }
-
-            ReleasePreviewResult(oldResult);
-
-            Service.Log.Debug($"[navmesh] preview build time: {timer.Value().TotalMilliseconds:f1}ms");
+            var result = await task.ConfigureAwait(false);
+            result.Navigation?.ReleaseRetainedState();
         }
         catch (OperationCanceledException)
         {
-            Service.Log.Debug("[navmesh] preview build canceled");
-            FinishCanceledBuild(requestGeneration);
+            // ignored
         }
-        catch (Exception ex)
+        catch (Exception error)
         {
-            Service.Log.Error($"Error building navmesh preview: {ex}");
-            FinishFailedBuild(requestGeneration, ex);
+            Service.Log.Error(error, "释放编辑器构建结果失败");
         }
-    }
-
-    private async Task<PreviewResult> CreatePreviewResult
-    (
-        int                  requestGeneration,
-        SceneDefinition      scene,
-        NavmeshCustomization customization,
-        bool                 includeTiles,
-        CancellationToken    cancel
-    )
-    {
-        cancel.ThrowIfCancellationRequested();
-
-        var extractor = await Task.Run
-                        (
-                            () =>
-                            {
-                                cancel.ThrowIfCancellationRequested();
-                                var created = new SceneExtractor(scene);
-                                customization.CustomizeScene(created);
-                                return created;
-                            },
-                            cancel
-                        );
-
-        if (!includeTiles)
+        finally
         {
-            return new()
-            {
-                Scene          = scene,
-                Extractor      = extractor,
-                NavmeshData    = null,
-                Query          = null,
-                Intermediates  = null,
-                BuildTelemetry = null
-            };
+            source.Dispose();
         }
-
-        var settings = customization.GetBuildSettings(scene);
-        settings.Flyable              = customization.IsFlyingSupported(scene);
-        settings.CustomizationVersion = customization.Version;
-        settings.OffMeshConnections.AddRange(OffMeshConnectionMetadataRegistry.Collect(customization));
-        var buildSignature = NavmeshBuilder.ComputeBuildSignature(extractor, settings);
-        var cacheKey       = $"editor-preview-{scene.TerritoryID}-{requestGeneration:X8}-{Guid.NewGuid():N}";
-
-        cancel.ThrowIfCancellationRequested();
-        var navmesh = await manager.BuildExternalNavmesh
-                      (
-                          cacheKey,
-                          extractor,
-                          settings,
-                          customization.Version,
-                          buildSignature,
-                          progress =>
-                          {
-                              var clamped = Math.Clamp((float)progress, 0f, 0.99f);
-                              Volatile.Write(ref buildProgress, clamped);
-                              manager.ExternalBuildProgress = clamped;
-                          },
-                          cancel
-                      );
-        cancel.ThrowIfCancellationRequested();
-
-        Volatile.Write(ref buildProgress, -1f);
-        manager.ExternalBuildProgress = -1f;
-
-        navmesh.RegisterBuildTimeOffMeshConnections(settings.OffMeshConnections);
-        customization.CustomizeMesh(navmesh, [.. scene.FestivalLayers]);
-        var query = new NavmeshQuery(navmesh, config);
-
-        return new()
-        {
-            Scene          = scene,
-            Extractor      = extractor,
-            NavmeshData    = navmesh,
-            Query          = query,
-            Intermediates  = null,
-            BuildTelemetry = null
-        };
-    }
-
-    private void FinishCanceledBuild
-    (
-        int requestGeneration
-    )
-    {
-        lock (stateLock)
-        {
-            if (requestGeneration != generation)
-                return;
-
-            cancelSource?.Dispose();
-            cancelSource = null;
-            Volatile.Write(ref buildProgress, -1f);
-            manager.ExternalBuildProgress = -1f;
-
-            if (publishedResult == null)
-                currentState = State.NotBuilt;
-        }
-    }
-
-    private void FinishFailedBuild
-    (
-        int       requestGeneration,
-        Exception error
-    )
-    {
-        lock (stateLock)
-        {
-            if (requestGeneration != generation)
-                return;
-
-            cancelSource?.Dispose();
-            cancelSource = null;
-            lastError    = error;
-            currentState = State.Failed;
-            Volatile.Write(ref buildProgress, -1f);
-            manager.ExternalBuildProgress = -1f;
-        }
-    }
-
-    private static void ReleasePreviewResult
-    (
-        PreviewResult? result
-    )
-    {
-        if (result == null)
-            return;
-
-        result.Query?.ReleaseRetainedState();
-        if (!result.NavmeshOwnedByManager)
-            result.NavmeshData?.ReleaseRetainedState();
-    }
-
-    private static SceneDefinition CloneScene
-    (
-        SceneDefinition source
-    )
-    {
-        var clone = new SceneDefinition
-        {
-            TerritoryID               = source.TerritoryID,
-            ContentsFinderConditionID = source.ContentsFinderConditionID,
-            FestivalLayers            = [.. source.FestivalLayers],
-            ZoneSGs                   = [.. source.ZoneSGs],
-            Terrains                  = [.. source.Terrains],
-            AnalyticShapes            = source.AnalyticShapes.ToDictionary(static kvp => kvp.Key, static kvp => kvp.Value),
-            MeshPaths                 = source.MeshPaths.ToDictionary(static kvp => kvp.Key, static kvp => kvp.Value),
-            BgParts                   = [.. source.BgParts],
-            Colliders                 = [.. source.Colliders],
-            ExitRanges                = [.. source.ExitRanges]
-        };
-        return clone;
     }
 }

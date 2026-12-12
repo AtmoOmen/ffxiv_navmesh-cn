@@ -29,9 +29,7 @@ public static class NavmeshCustomizationRegistry
                           )
                           .ThenBy(t => t.FullName ?? t.Name, StringComparer.Ordinal))
         {
-            var instance = Activator.CreateInstance(t) as NavmeshCustomization;
-
-            if (instance == null)
+            if (Activator.CreateInstance(t) is not NavmeshCustomization instance)
             {
                 Service.Log.Error($"Failed to create instance of customization class {t}");
                 continue;
@@ -60,7 +58,8 @@ public static class NavmeshCustomizationRegistry
 
     public static NavmeshCustomization GetForScene
     (
-        SceneDefinition definition
+        SceneDefinition       definition,
+        NavmeshCustomization? territoryOverride = null
     )
     {
         List<NavmeshCustomization> matches = [Default];
@@ -71,7 +70,9 @@ public static class NavmeshCustomizationRegistry
                 matches.Add(customization);
         }
 
-        if (PerTerritory.TryGetValue(definition.TerritoryID, out var territoryCustomization))
+        if (territoryOverride != null)
+            matches.Add(territoryOverride);
+        else if (PerTerritory.TryGetValue(definition.TerritoryID, out var territoryCustomization))
             matches.Add(territoryCustomization);
 
         return matches.Count == 1 ?
@@ -81,8 +82,8 @@ public static class NavmeshCustomizationRegistry
 
     private static List<SceneNavmeshCustomization> OrderSceneCustomizations
     (
-        List<Type>                                           sceneTypes,
-        IReadOnlyDictionary<Type, SceneNavmeshCustomization> sceneInstances
+        List<Type>                                  sceneTypes,
+        Dictionary<Type, SceneNavmeshCustomization> sceneInstances
     )
     {
         var sceneTypeSet   = sceneTypes.ToHashSet();

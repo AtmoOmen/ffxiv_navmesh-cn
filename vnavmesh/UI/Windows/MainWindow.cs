@@ -39,8 +39,11 @@ internal sealed class MainWindow : Window
         this.customizationEditor = customizationEditor;
     }
 
-    public void StartFrame() =>
+    public void StartFrame()
+    {
+        customizationEditor.Update();
         debugDrawer.StartFrame();
+    }
 
     public void EndFrame()
     {

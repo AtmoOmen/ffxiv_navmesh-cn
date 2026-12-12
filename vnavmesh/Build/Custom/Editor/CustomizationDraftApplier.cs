@@ -2,479 +2,224 @@ using System.Numerics;
 using DotRecast.Detour;
 using vnavmesh.Build.Custom.Extensions;
 using vnavmesh.Build.Scene;
-using vnavmesh.Core.Build;
 using vnavmesh.Core.Build.Models;
-using AABB = vnavmesh.Core.Geometry.AABB;
-using Matrix4x3 = vnavmesh.Core.Geometry.Matrix4x3;
+using vnavmesh.Core.Geometry;
+using Shape = vnavmesh.Build.Custom.Editor.DraftSceneColliderInsertionKind;
 
 namespace vnavmesh.Build.Custom.Editor;
 
 internal static class CustomizationDraftApplier
 {
-    public static void ApplyScene
-    (
-        SceneExtractor     scene,
-        CustomizationDraft draft
-    )
+    public static void ApplyScene(SceneExtractor scene, CustomizationDraft draft)
     {
         foreach (var removal in draft.MeshRemovals)
+            if (removal.Enabled)
+                scene.Meshes.Remove(removal.MeshKey);
+
+        foreach (var group in draft.PartPatches.Where(patch => patch.Enabled).GroupBy(patch => patch.MeshKey))
         {
-            if (!removal.Enabled || string.IsNullOrWhiteSpace(removal.MeshKey))
+            if (!scene.Meshes.TryGetValue(group.Key, out var mesh))
+                throw new InvalidDataException($"部件补丁找不到网格 {group.Key}");
+
+            var moved = false;
+            mesh.Parts = [.. mesh.Parts];
+
+            foreach (var edits in group.GroupBy(patch => patch.PartIndex))
+            {
+                if ((uint)edits.Key >= mesh.Parts.Count)
+                    throw new InvalidDataException($"{group.Key} 没有部件 {edits.Key}");
+
+                var original = mesh.Parts[edits.Key];
+                var part = new MeshPart
+                {
+                    LocalBounds = original.LocalBounds,
+                    Vertices    = [.. original.Vertices],
+                    Primitives  = [.. original.Primitives]
+                };
+                mesh.Parts[edits.Key] = part;
+                var dirty = false;
+
+                foreach (var patch in edits)
+                {
+                    if (patch.Kind == DraftScenePartPatchKind.Vertex)
+                    {
+                        if ((uint)patch.VertexIndex >= part.Vertices.Count)
+                            throw new InvalidDataException($"{group.Key} 部件 {edits.Key} 的顶点 {patch.VertexIndex} 越界");
+
+                        part.Vertices[patch.VertexIndex] = patch.Position;
+                        dirty                            = true;
+                        continue;
+                    }
+
+                    if ((uint)patch.PrimitiveIndex >= part.Primitives.Count)
+                        throw new InvalidDataException($"{group.Key} 部件 {edits.Key} 的三角形 {patch.PrimitiveIndex} 越界");
+
+                    ref var primitive = ref part.PrimitiveSpan[patch.PrimitiveIndex];
+
+                    if (patch.Kind == DraftScenePartPatchKind.PrimitiveFlags)
+                    {
+                        primitive.Flags = patch.Flags;
+                        continue;
+                    }
+
+                    if ((uint)patch.V1 >= part.Vertices.Count ||
+                        (uint)patch.V2 >= part.Vertices.Count ||
+                        (uint)patch.V3 >= part.Vertices.Count)
+                        throw new InvalidDataException($"{group.Key} 三角形 {patch.PrimitiveIndex} 引用了不存在的顶点");
+
+                    primitive = new(patch.V1, patch.V2, patch.V3, patch.Flags, patch.Material);
+                }
+
+                if (!dirty)
+                    continue;
+
+                moved            = true;
+                part.LocalBounds = AABB.Empty;
+
+                foreach (var vertex in part.VertexSpan)
+                {
+                    part.LocalBounds.Min = Vector3.Min(part.LocalBounds.Min, vertex);
+                    part.LocalBounds.Max = Vector3.Max(part.LocalBounds.Max, vertex);
+                }
+            }
+
+            if (!moved)
                 continue;
 
-            scene.Meshes.Remove(removal.MeshKey);
-        }
+            mesh.LocalBounds = AABB.Empty;
 
-        foreach (var patch in draft.PartPatches)
-            ApplyPartPatch(scene, patch);
+            foreach (var part in mesh.Parts)
+            {
+                mesh.LocalBounds.Min = Vector3.Min(mesh.LocalBounds.Min, part.LocalBounds.Min);
+                mesh.LocalBounds.Max = Vector3.Max(mesh.LocalBounds.Max, part.LocalBounds.Max);
+            }
+
+            foreach (var instance in mesh.Instances)
+                instance.WorldBounds = TransformBounds(mesh.LocalBounds, instance.WorldTransform);
+        }
 
         foreach (var patch in draft.InstancePatches)
-            ApplyInstancePatch(scene, patch);
-
-        foreach (var insertion in draft.ColliderInsertions)
-            ApplyColliderInsertion(scene, insertion);
-    }
-
-    public static void ApplyBuildProfile
-    (
-        NavmeshBuildProfile profile,
-        CustomizationDraft  draft
-    )
-    {
-        var overrides = draft.BuildProfile;
-
-        if (overrides.PartitioningOverride is { } partitioning)
-            profile.PartitioningOverride = partitioning;
-        if (overrides.CellSizeOverride is { } cellSize)
-            profile.CellSizeOverride = cellSize;
-        if (overrides.CellHeightOverride is { } cellHeight)
-            profile.CellHeightOverride = cellHeight;
-        if (overrides.RegionMinSizeOverride is { } regionMinSize)
-            profile.RegionMinSizeOverride = regionMinSize;
-        if (overrides.RegionMergeSizeOverride is { } regionMergeSize)
-            profile.RegionMergeSizeOverride = regionMergeSize;
-        if (overrides.PolyMaxEdgeLenOverride is { } polyMaxEdgeLen)
-            profile.PolyMaxEdgeLenOverride = polyMaxEdgeLen;
-        if (overrides.PolyMaxSimplificationErrorOverride is { } polyMaxSimplificationError)
-            profile.PolyMaxSimplificationErrorOverride = polyMaxSimplificationError;
-        if (overrides.AgentRadiusOverride is { } agentRadius)
-            profile.AgentRadiusOverride = agentRadius;
-        if (overrides.VolumeCellSizeOverride is { } volumeCellSize)
-            profile.VolumeCellSizeOverride = volumeCellSize;
-        if (overrides.VolumeCellHeightOverride is { } volumeCellHeight)
-            profile.VolumeCellHeightOverride = volumeCellHeight;
-        if (overrides.VolumeVerticalPaddingOverride is { } volumeVerticalPadding)
-            profile.VolumeVerticalPaddingOverride = volumeVerticalPadding;
-        if (overrides.VolumeWallThickenNormalYThresholdOverride is { } volumeWallThickenNormalYThreshold)
-            profile.VolumeWallThickenNormalYThresholdOverride = volumeWallThickenNormalYThreshold;
-        if (overrides.VolumeWallThickenHorizontalRadiusOverride is { } volumeWallThickenHorizontalRadius)
-            profile.VolumeWallThickenHorizontalRadiusOverride = volumeWallThickenHorizontalRadius;
-        if (overrides.VolumeThinWallStripNormalYThresholdOverride is { } volumeThinWallStripNormalYThreshold)
-            profile.VolumeThinWallStripNormalYThresholdOverride = volumeThinWallStripNormalYThreshold;
-        if (overrides.VolumeThinWallStripMaxProjectedThicknessOverride is { } volumeThinWallStripMaxProjectedThickness)
-            profile.VolumeThinWallStripMaxProjectedThicknessOverride = volumeThinWallStripMaxProjectedThickness;
-        if (overrides.VolumeThinWallStripBaseRadiusOverride is { } volumeThinWallStripBaseRadius)
-            profile.VolumeThinWallStripBaseRadiusOverride = volumeThinWallStripBaseRadius;
-        if (overrides.VolumeThinWallStripExtraPaddingOverride is { } volumeThinWallStripExtraPadding)
-            profile.VolumeThinWallStripExtraPaddingOverride = volumeThinWallStripExtraPadding;
-        if (overrides.DetailSampleDistOverride is { } detailSampleDist)
-            profile.DetailSampleDistOverride = detailSampleDist;
-        if (overrides.GenerateEdgeClimbLinksOverride is { } generateEdgeClimbLinks)
-            profile.GenerateEdgeClimbLinksOverride = generateEdgeClimbLinks;
-        if (overrides.GenerateEdgeJumpLinksOverride is { } generateEdgeJumpLinks)
-            profile.GenerateEdgeJumpLinksOverride = generateEdgeJumpLinks;
-    }
-
-    public static void ApplyBuildSettings
-    (
-        NavmeshSettings    settings,
-        CustomizationDraft draft
-    )
-    {
-        var overrides = draft.BuildSettings;
-
-        if (overrides.CellSize is { } cellSize)
-            settings.CellSize = cellSize;
-        if (overrides.CellHeight is { } cellHeight)
-            settings.CellHeight = cellHeight;
-        if (overrides.AgentHeight is { } agentHeight)
-            settings.AgentHeight = agentHeight;
-        if (overrides.AgentRadius is { } agentRadius)
-            settings.AgentRadius = agentRadius;
-        if (overrides.AgentMaxClimb is { } agentMaxClimb)
-            settings.AgentMaxClimb = agentMaxClimb;
-        if (overrides.AgentMaxSlopeDeg is { } agentMaxSlopeDeg)
-            settings.AgentMaxSlopeDeg = agentMaxSlopeDeg;
-        if (overrides.Filtering is { } filtering)
-            settings.Filtering = filtering;
-        if (overrides.RegionMinSize is { } regionMinSize)
-            settings.RegionMinSize = regionMinSize;
-        if (overrides.RegionMergeSize is { } regionMergeSize)
-            settings.RegionMergeSize = regionMergeSize;
-        if (overrides.Partitioning is { } partitioning)
-            settings.Partitioning = partitioning;
-        if (overrides.PolyMaxEdgeLen is { } polyMaxEdgeLen)
-            settings.PolyMaxEdgeLen = polyMaxEdgeLen;
-        if (overrides.PolyMaxSimplificationError is { } polyMaxSimplificationError)
-            settings.PolyMaxSimplificationError = polyMaxSimplificationError;
-        if (overrides.PolyMaxVerts is { } polyMaxVerts)
-            settings.PolyMaxVerts = polyMaxVerts;
-        if (overrides.DetailSampleDist is { } detailSampleDist)
-            settings.DetailSampleDist = detailSampleDist;
-        if (overrides.DetailMaxSampleError is { } detailMaxSampleError)
-            settings.DetailMaxSampleError = detailMaxSampleError;
-        if (overrides.FastBuild is { } fastBuild)
-            settings.FastBuild = fastBuild;
-        if (overrides.GenerateEdgeClimbLinks is { } generateEdgeClimbLinks)
-            settings.GenerateEdgeClimbLinks = generateEdgeClimbLinks;
-        if (overrides.GenerateEdgeJumpLinks is { } generateEdgeJumpLinks)
-            settings.GenerateEdgeJumpLinks = generateEdgeJumpLinks;
-        if (overrides.GroundTolerance is { } groundTolerance)
-            settings.GroundTolerance = groundTolerance;
-        if (overrides.ClimbDownMaxHeight is { } climbDownMaxHeight)
-            settings.ClimbDownMaxHeight = climbDownMaxHeight;
-        if (overrides.ClimbDownMinHeight is { } climbDownMinHeight)
-            settings.ClimbDownMinHeight = climbDownMinHeight;
-        if (overrides.EdgeJumpMaxDrop is { } edgeJumpMaxDrop)
-            settings.EdgeJumpMaxDrop = edgeJumpMaxDrop;
-        if (overrides.EdgeJumpMinDrop is { } edgeJumpMinDrop)
-            settings.EdgeJumpMinDrop = edgeJumpMinDrop;
-        if (overrides.GroundTileSize is { } groundTileSize)
-            settings.GroundTileSize = groundTileSize;
-        if (overrides.GroundTileCountMax is { } groundTileCountMax)
-            settings.GroundTileCountMax = groundTileCountMax;
-        if (overrides.VolumeCellSize is { } volumeCellSize)
-            settings.VolumeCellSize = volumeCellSize;
-        if (overrides.VolumeCellHeight is { } volumeCellHeight)
-            settings.VolumeCellHeight = volumeCellHeight;
-    }
-
-    public static void ApplySettings
-    (
-        DtNavMeshCreateParams config,
-        CustomizationDraft    draft
-    )
-    {
-        foreach (var connection in draft.OffMeshConnections)
         {
-            if (!connection.Enabled)
+            if (!patch.Enabled)
                 continue;
 
-            config.AddOffMeshConnection
-            (
-                connection.Start,
-                connection.End,
-                connection.Radius,
-                connection.Bidirectional,
-                connection.UserId,
-                connection.Area,
-                connection.Flags,
-                connection.Kind,
-                connection.TraversalProfile
-            );
-        }
-    }
+            if (!scene.Meshes.TryGetValue(patch.MeshKey, out var mesh))
+                throw new InvalidDataException($"实例补丁找不到网格 {patch.MeshKey}");
 
-    private static void ApplyColliderInsertion
-    (
-        SceneExtractor              scene,
-        DraftSceneColliderInsertion insertion
-    )
-    {
-        if (!insertion.Enabled)
-            return;
-
-        var (min, max) = NormalizeBounds(insertion.Min, insertion.Max);
-        var bounds = new AABB
-        {
-            Min = min,
-            Max = max
-        };
-
-        switch (insertion.Kind)
-        {
-            case DraftSceneColliderInsertionKind.Aabb:
-                scene.InsertAABoxCollider(bounds, insertion.ForceSetPrimFlags, insertion.ForceClearPrimFlags);
-                break;
-            case DraftSceneColliderInsertionKind.Cylinder:
-                scene.InsertCylinderCollider(bounds, insertion.ForceSetPrimFlags, insertion.ForceClearPrimFlags);
-                break;
-            case DraftSceneColliderInsertionKind.OrientedCylinder:
-                scene.InsertOrientedCylinderCollider
-                (
-                    insertion.Start,
-                    insertion.End,
-                    insertion.Radius,
-                    insertion.ForceSetPrimFlags,
-                    insertion.ForceClearPrimFlags
-                );
-                break;
-            case DraftSceneColliderInsertionKind.OrientedBox:
-                scene.InsertOrientedBoxCollider
-                (
-                    (max - min) * 0.5f,
-                    (min + max) * 0.5f,
-                    insertion.RotationDegrees,
-                    insertion.ForceSetPrimFlags,
-                    insertion.ForceClearPrimFlags
-                );
-                break;
-            case DraftSceneColliderInsertionKind.Sphere:
-                scene.InsertSphereCollider(bounds, insertion.ForceSetPrimFlags, insertion.ForceClearPrimFlags);
-                break;
-            case DraftSceneColliderInsertionKind.Wall:
-                var halfExtents = (max - min) * 0.5f;
-                scene.InsertWallCollider
-                (
-                    new(halfExtents.X, halfExtents.Y),
-                    (min + max) * 0.5f,
-                    insertion.RotationDegrees,
-                    insertion.DoubleSided,
-                    insertion.ForceSetPrimFlags,
-                    insertion.ForceClearPrimFlags
-                );
-                break;
-            case DraftSceneColliderInsertionKind.Ramp:
-                scene.InsertRampCollider
-                (
-                    (max - min) * 0.5f,
-                    (min + max) * 0.5f,
-                    insertion.RotationDegrees,
-                    insertion.ForceSetPrimFlags,
-                    insertion.ForceClearPrimFlags
-                );
-                break;
-            case DraftSceneColliderInsertionKind.WalkableFloor:
-                var floorHalfExtents = (max - min) * 0.5f;
-                scene.InsertWalkableFloor
-                (
-                    new(floorHalfExtents.X, floorHalfExtents.Z),
-                    (min + max) * 0.5f,
-                    insertion.RotationDegrees,
-                    insertion.ForceSetPrimFlags,
-                    insertion.ForceClearPrimFlags
-                );
-                break;
-            case DraftSceneColliderInsertionKind.RemoveInstances:
-                scene.RemoveMeshInstancesInBounds(bounds, insertion.MeshKeyContains);
-                break;
-            case DraftSceneColliderInsertionKind.SetInstanceFlags:
-                scene.SetMeshInstanceFlagsInBounds
-                (
-                    bounds,
-                    insertion.ForceSetPrimFlags,
-                    insertion.ForceClearPrimFlags,
-                    insertion.MeshKeyContains
-                );
-                break;
-        }
-    }
-
-    private static void ApplyInstancePatch
-    (
-        SceneExtractor          scene,
-        DraftSceneInstancePatch patch
-    )
-    {
-        if (!patch.Enabled || string.IsNullOrWhiteSpace(patch.MeshKey) || !scene.Meshes.TryGetValue(patch.MeshKey, out var mesh))
-            return;
-
-        if (patch.Kind == DraftSceneInstancePatchKind.Insert)
-        {
-            scene.InsertMeshInstances
-            (
-                patch.MeshKey,
-                patch.WorldTransform.ToRuntime(),
-                patch.Count,
-                patch.Offset,
-                patch.Material,
-                patch.ForceSetPrimFlags,
-                patch.ForceClearPrimFlags
-            );
-            return;
-        }
-
-        switch (patch.Kind)
-        {
-            case DraftSceneInstancePatchKind.ClearInstances:
-                mesh.Instances.Clear();
-                return;
-            case DraftSceneInstancePatchKind.RemoveInstance:
+            switch (patch.Kind)
             {
-                var index = ResolveInstanceIndex(mesh, patch);
-                if (index < 0)
-                    return;
-                mesh.Instances.RemoveAt(index);
-                return;
+                case DraftSceneInstancePatchKind.ClearInstances:
+                    mesh.Instances.Clear();
+                    continue;
+                case DraftSceneInstancePatchKind.Insert:
+                    scene.InsertMeshInstances
+                    (
+                        patch.MeshKey,
+                        patch.WorldTransform.ToRuntime(),
+                        patch.Count,
+                        patch.Offset,
+                        patch.Material,
+                        patch.ForceSetPrimFlags,
+                        patch.ForceClearPrimFlags
+                    );
+                    continue;
+            }
+
+            var index = ResolveInstanceIndex(mesh, patch);
+            if ((uint)index >= mesh.Instances.Count)
+                throw new InvalidDataException($"{patch.MeshKey} 找不到实例 {patch.InstanceIndex}（ID {patch.InstanceId:X}）");
+
+            var instance = mesh.Instances[index];
+
+            switch (patch.Kind)
+            {
+                case DraftSceneInstancePatchKind.RemoveInstance:
+                    mesh.Instances.RemoveAt(index);
+                    break;
+                case DraftSceneInstancePatchKind.Transform:
+                    instance.WorldTransform = patch.WorldTransform.ToRuntime();
+                    instance.WorldBounds    = TransformBounds(mesh.LocalBounds, instance.WorldTransform);
+                    break;
+                case DraftSceneInstancePatchKind.SetFlags:
+                    instance.ForceSetPrimFlags   = patch.ForceSetPrimFlags;
+                    instance.ForceClearPrimFlags = patch.ForceClearPrimFlags;
+                    break;
             }
         }
 
-        var targetIndex = ResolveInstanceIndex(mesh, patch);
-        if (targetIndex < 0)
-            return;
-
-        var instance = mesh.Instances[targetIndex];
-
-        if (patch.Kind == DraftSceneInstancePatchKind.Transform)
-        {
-            instance.WorldTransform = patch.WorldTransform.ToRuntime();
-            instance.WorldBounds    = TransformBounds(instance.WorldTransform, mesh.LocalBounds);
-        }
-        else if (patch.Kind == DraftSceneInstancePatchKind.SetFlags)
-        {
-            instance.ForceSetPrimFlags   = patch.ForceSetPrimFlags;
-            instance.ForceClearPrimFlags = patch.ForceClearPrimFlags;
-        }
+        foreach (var insertion in draft.ColliderInsertions)
+            if (insertion.Enabled)
+                ApplyCollider(scene, insertion);
     }
 
-    private static void ApplyPartPatch
-    (
-        SceneExtractor      scene,
-        DraftScenePartPatch patch
-    )
+    public static int ResolveInstanceIndex(Mesh mesh, DraftSceneInstancePatch patch)
     {
-        if (!patch.Enabled || string.IsNullOrWhiteSpace(patch.MeshKey) || !scene.Meshes.TryGetValue(patch.MeshKey, out var mesh))
-            return;
-
-        if (patch.PartIndex < 0 || patch.PartIndex >= mesh.Parts.Count)
-            return;
-
-        var part = mesh.Parts[patch.PartIndex];
-
-        switch (patch.Kind)
-        {
-            case DraftScenePartPatchKind.Vertex:
-            {
-                if (patch.VertexIndex < 0 || patch.VertexIndex >= part.Vertices.Count)
-                    return;
-
-                part.Vertices[patch.VertexIndex] = patch.Position;
-                part.LocalBounds                 = CalculateLocalBounds(part.Vertices);
-                RecalculateMeshBounds(mesh);
-                return;
-            }
-            case DraftScenePartPatchKind.PrimitiveFlags:
-            {
-                if (patch.PrimitiveIndex < 0 || patch.PrimitiveIndex >= part.Primitives.Count)
-                    return;
-
-                var primitive = part.Primitives[patch.PrimitiveIndex];
-                primitive.Flags                       = patch.Flags;
-                part.Primitives[patch.PrimitiveIndex] = primitive;
-                return;
-            }
-            case DraftScenePartPatchKind.PrimitiveEdit:
-            {
-                if (patch.PrimitiveIndex < 0 || patch.PrimitiveIndex >= part.Primitives.Count)
-                    return;
-
-                part.Primitives[patch.PrimitiveIndex] = new
-                (
-                    patch.V1,
-                    patch.V2,
-                    patch.V3,
-                    patch.Flags,
-                    patch.Material
-                );
-                return;
-            }
-        }
-    }
-
-    private static int ResolveInstanceIndex
-    (
-        Mesh                    mesh,
-        DraftSceneInstancePatch patch
-    )
-    {
-        if (patch.InstanceId != 0)
-        {
-            for (var i = 0; i < mesh.Instances.Count; ++i)
-                if (mesh.Instances[i].ID == patch.InstanceId)
-                    return i;
-        }
-
-        if (patch.InstanceIndex >= 0 && patch.InstanceIndex < mesh.Instances.Count)
+        if (patch.InstanceId == 0)
             return patch.InstanceIndex;
 
-        return -1;
+        if ((uint)patch.InstanceIndex              < mesh.Instances.Count &&
+            mesh.Instances[patch.InstanceIndex].ID == patch.InstanceId)
+            return patch.InstanceIndex;
+
+        return mesh.Instances.FindIndex(instance => instance.ID == patch.InstanceId);
     }
 
-    private static void RecalculateMeshBounds
-    (
-        Mesh mesh
-    )
+    public static AABB TransformBounds(AABB bounds, Matrix4x3 transform)
     {
-        mesh.LocalBounds = CalculateLocalBounds(mesh.Parts);
-        foreach (var instance in mesh.Instances)
-            instance.WorldBounds = TransformBounds(instance.WorldTransform, mesh.LocalBounds);
+        var center = transform.TransformCoordinate((bounds.Min + bounds.Max) * 0.5f);
+        var half   = (bounds.Max - bounds.Min) * 0.5f;
+        var extent = (Vector3.Abs(transform.Row0) * half.X) + (Vector3.Abs(transform.Row1) * half.Y) + (Vector3.Abs(transform.Row2) * half.Z);
+        return new(center                                   - extent, center                         + extent);
     }
 
-    private static AABB TransformBounds
-    (
-        Matrix4x3 worldTransform,
-        AABB      localBounds
-    )
+    public static void ApplySettings(DtNavMeshCreateParams config, CustomizationDraft draft)
     {
-        var localCenter = (localBounds.Min + localBounds.Max) * 0.5f;
-        var localExtent = (localBounds.Max - localBounds.Min) * 0.5f;
-        var axisX       = worldTransform.Row0;
-        var axisY       = worldTransform.Row1;
-        var axisZ       = worldTransform.Row2;
-        var center      = (axisX      * localCenter.X) + (axisY      * localCenter.Y) + (axisZ      * localCenter.Z) + worldTransform.Row3;
-        var extent      = (Abs(axisX) * localExtent.X) + (Abs(axisY) * localExtent.Y) + (Abs(axisZ) * localExtent.Z);
-        return new() { Min = center                    - extent, Max = center         + extent };
+        foreach (var link in draft.OffMeshConnections)
+            if (link.Enabled)
+                config.AddOffMeshConnection
+                    (link.Start, link.End, link.Radius, link.Bidirectional, link.UserId, link.Area, link.Flags, link.Kind, link.TraversalProfile);
     }
 
-    private static Vector3 Abs
-    (
-        Vector3 value
-    ) => new(MathF.Abs(value.X), MathF.Abs(value.Y), MathF.Abs(value.Z));
-
-    private static (Vector3 Min, Vector3 Max) NormalizeBounds
-    (
-        Vector3 a,
-        Vector3 b
-    ) =>
-        (Vector3.Min(a, b), Vector3.Max(a, b));
-
-    private static AABB CalculateLocalBounds
-    (
-        List<MeshPart> parts
-    )
+    public static void ApplyCollider(SceneExtractor scene, DraftSceneColliderInsertion item)
     {
-        var bounds = new AABB
+        var bounds = new AABB(Vector3.Min(item.Min, item.Max), Vector3.Max(item.Min, item.Max));
+        var center = (bounds.Min + bounds.Max) * 0.5f;
+        var half   = (bounds.Max - bounds.Min) * 0.5f;
+        var set    = item.ForceSetPrimFlags;
+        var clear  = item.ForceClearPrimFlags;
+
+        switch (item.Kind)
         {
-            Min = new(float.MaxValue),
-            Max = new(float.MinValue)
-        };
-
-        foreach (var part in parts)
-        {
-            bounds.Min = Vector3.Min(bounds.Min, part.LocalBounds.Min);
-            bounds.Max = Vector3.Max(bounds.Max, part.LocalBounds.Max);
+            case Shape.Aabb:
+                scene.InsertAABoxCollider(bounds, set, clear);
+                break;
+            case Shape.Cylinder:
+                scene.InsertCylinderCollider(bounds, set, clear);
+                break;
+            case Shape.OrientedCylinder:
+                scene.InsertOrientedCylinderCollider(item.Start, item.End, item.Radius, set, clear);
+                break;
+            case Shape.OrientedBox:
+                scene.InsertOrientedBoxCollider(half, center, item.RotationDegrees, set, clear);
+                break;
+            case Shape.Sphere:
+                scene.InsertSphereCollider(bounds, set, clear);
+                break;
+            case Shape.Wall:
+                scene.InsertWallCollider(new(half.X, half.Y), center, item.RotationDegrees, item.DoubleSided, set, clear);
+                break;
+            case Shape.Ramp:
+                scene.InsertRampCollider(half, center, item.RotationDegrees, set, clear);
+                break;
+            case Shape.WalkableFloor:
+                scene.InsertWalkableFloor(new(half.X, half.Z), center, item.RotationDegrees, set, clear);
+                break;
+            case Shape.RemoveInstances:
+                scene.RemoveMeshInstancesInBounds(bounds, item.MeshKeyContains);
+                break;
+            case Shape.SetInstanceFlags:
+                scene.SetMeshInstanceFlagsInBounds(bounds, set, clear, item.MeshKeyContains);
+                break;
         }
-
-        return bounds;
-    }
-
-    private static AABB CalculateLocalBounds
-    (
-        List<Vector3> vertices
-    )
-    {
-        var bounds = new AABB
-        {
-            Min = new(float.MaxValue),
-            Max = new(float.MinValue)
-        };
-
-        foreach (var vertex in vertices)
-        {
-            bounds.Min = Vector3.Min(bounds.Min, vertex);
-            bounds.Max = Vector3.Max(bounds.Max, vertex);
-        }
-
-        return bounds;
     }
 }

@@ -10,8 +10,9 @@ internal sealed class CustomizationDraftPersistence
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        IncludeFields = true,
-        WriteIndented = true
+        IncludeFields              = true,
+        WriteIndented              = true,
+        RespectNullableAnnotations = true
     };
 
     public CustomizationEditorTerritoryStore Load
@@ -23,16 +24,13 @@ internal sealed class CustomizationDraftPersistence
 
         if (storePath.Exists)
         {
-            try
-            {
-                var json  = File.ReadAllText(storePath.FullName, Encoding.UTF8);
-                var store = JsonSerializer.Deserialize<CustomizationEditorTerritoryStore>(json, JsonOptions);
-                return EnsureValid(store, territoryId);
-            }
-            catch (Exception ex)
-            {
-                Service.Log.Error($"读取自定义编辑器工作区失败: {ex}");
-            }
+            var json  = File.ReadAllText(storePath.FullName, Encoding.UTF8);
+            var store = JsonSerializer.Deserialize<CustomizationEditorTerritoryStore>(json, JsonOptions);
+            if (store               == null ||
+                store.SchemaVersion > 1)
+                throw new InvalidDataException($"无法识别工作区文件 {storePath.Name}");
+
+            return EnsureValid(store, territoryId);
         }
 
         var legacy = TryLoadLegacyDraft(territoryId);
@@ -44,17 +42,11 @@ internal sealed class CustomizationDraftPersistence
         CustomizationEditorTerritoryStore store
     )
     {
-        try
-        {
-            rootDirectory.Create();
-            var path = GetStorePath(store.TerritoryID);
-            var json = JsonSerializer.Serialize(store, JsonOptions);
-            File.WriteAllText(path.FullName, json, new UTF8Encoding(false));
-        }
-        catch (Exception ex)
-        {
-            Service.Log.Error($"保存自定义编辑器工作区失败: {ex}");
-        }
+        rootDirectory.Create();
+        var path      = GetStorePath(store.TerritoryID).FullName;
+        var temporary = path + ".tmp";
+        File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(store, JsonOptions));
+        File.Move(temporary, path, true);
     }
 
     public FileInfo GetStorePath
@@ -72,43 +64,24 @@ internal sealed class CustomizationDraftPersistence
         if (!legacyPath.Exists)
             return null;
 
-        try
-        {
-            var json      = File.ReadAllText(legacyPath.FullName, Encoding.UTF8);
-            var workspace = JsonSerializer.Deserialize<CustomizationEditorWorkspace>(json, JsonOptions);
-            if (workspace == null)
-                return null;
-
-            workspace.WorkspaceId = string.IsNullOrWhiteSpace(workspace.WorkspaceId) ?
-                                        CreateWorkspaceId() :
-                                        workspace.WorkspaceId;
-            workspace.WorkspaceName = string.IsNullOrWhiteSpace(workspace.WorkspaceName) ?
-                                          "默认工作区" :
-                                          workspace.WorkspaceName;
-            workspace.IsApplied         = true;
-            workspace.Draft.TerritoryID = territoryId;
-
-            var store = CreateEmptyStore(territoryId);
-            store.SchemaVersion = 0;
-            store.Workspaces.Add(workspace);
-            store.CurrentWorkspaceId = workspace.WorkspaceId;
-            return store;
-        }
-        catch (Exception ex)
-        {
-            Service.Log.Error($"迁移旧自定义草稿失败: {ex}");
-            return null;
-        }
+        var json      = File.ReadAllText(legacyPath.FullName, Encoding.UTF8);
+        var workspace = JsonSerializer.Deserialize<CustomizationEditorWorkspace>(json, JsonOptions) ?? throw new InvalidDataException(legacyPath.Name);
+        EnsureWorkspaceValid(workspace, territoryId);
+        workspace.IsApplied = true;
+        var store = CreateEmptyStore(territoryId);
+        store.SchemaVersion = 0;
+        store.Workspaces.Add(workspace);
+        store.CurrentWorkspaceId = workspace.WorkspaceId;
+        return store;
     }
 
     private static CustomizationEditorTerritoryStore EnsureValid
     (
-        CustomizationEditorTerritoryStore? store,
-        uint                               territoryId
+        CustomizationEditorTerritoryStore store,
+        uint                              territoryId
     )
     {
-        store             ??= new();
-        store.TerritoryID =   territoryId;
+        store.TerritoryID = territoryId;
         if (string.IsNullOrWhiteSpace(store.TerritoryKey))
             store.TerritoryKey = territoryId.ToString();
 
@@ -124,7 +97,8 @@ internal sealed class CustomizationDraftPersistence
         foreach (var workspace in store.Workspaces)
             EnsureWorkspaceValid(workspace, territoryId);
 
-        if (string.IsNullOrWhiteSpace(store.CurrentWorkspaceId) || store.Workspaces.All(x => x.WorkspaceId != store.CurrentWorkspaceId))
+        if (string.IsNullOrWhiteSpace(store.CurrentWorkspaceId) ||
+            store.Workspaces.All(workspace => workspace.WorkspaceId != store.CurrentWorkspaceId))
             store.CurrentWorkspaceId = store.Workspaces[0].WorkspaceId;
 
         return store;
@@ -136,6 +110,9 @@ internal sealed class CustomizationDraftPersistence
         uint                         territoryId
     )
     {
+        if (workspace.Draft.SchemaVersion != 1)
+            throw new InvalidDataException($"工作区 {workspace.WorkspaceName} 中的草稿版本或字段无效");
+
         if (string.IsNullOrWhiteSpace(workspace.WorkspaceId))
             workspace.WorkspaceId = CreateWorkspaceId();
 
@@ -146,7 +123,6 @@ internal sealed class CustomizationDraftPersistence
         workspace.Draft.TerritoryName = string.IsNullOrWhiteSpace(workspace.Draft.TerritoryName) ?
                                             territoryId.ToString() :
                                             workspace.Draft.TerritoryName;
-        workspace.Draft.MeshLinks.RemoveAll(static x => !Enum.IsDefined(x.Kind));
     }
 
     private static CustomizationEditorTerritoryStore CreateEmptyStore
