@@ -152,7 +152,7 @@ public sealed class NavmeshFlightQuery
                     [
                         new()
                         {
-                            NavigationMode           = NavigationMode.Flight,
+                            NavigationMode         = NavigationMode.Flight,
                             SegmentKind            = NavigationSegmentKind.FlightTraverse,
                             AllowVerticalControl   = true,
                             GeometryKind           = PlannerSegmentGeometryKind.DiscretePoints,
@@ -207,7 +207,7 @@ public sealed class NavmeshFlightQuery
             [
                 new()
                 {
-                    NavigationMode           = NavigationMode.Flight,
+                    NavigationMode         = NavigationMode.Flight,
                     SegmentKind            = NavigationSegmentKind.FlightTraverse,
                     AllowVerticalControl   = true,
                     GeometryKind           = PlannerSegmentGeometryKind.DiscretePoints,
@@ -369,7 +369,7 @@ public sealed class NavmeshFlightQuery
                 [
                     new()
                     {
-                        NavigationMode           = NavigationMode.Flight,
+                        NavigationMode         = NavigationMode.Flight,
                         SegmentKind            = NavigationSegmentKind.FlightTraverse,
                         AllowVerticalControl   = true,
                         GeometryKind           = PlannerSegmentGeometryKind.DiscretePoints,
@@ -597,7 +597,7 @@ public sealed class NavmeshFlightQuery
                     (
                         new()
                         {
-                            NavigationMode           = NavigationMode.Flight,
+                            NavigationMode         = NavigationMode.Flight,
                             SegmentKind            = NavigationSegmentKind.FlightTraverse,
                             AllowVerticalControl   = true,
                             GeometryKind           = PlannerSegmentGeometryKind.DiscretePoints,
@@ -750,8 +750,6 @@ public sealed class NavmeshFlightQuery
             return null;
 
         var verticalDrop = safeFlightDestination.Y - transitionPoint.Y;
-        if (verticalDrop <= toleranceFloor)
-            return null;
 
         // 落差只有一两格体素时直接下降即可。此时再绕到目标反方向会让飞行段飞过落地点后折回来，
         // 路径上出现明显的弯折，而这么小的落差本来也不需要斜向进场。
@@ -765,8 +763,12 @@ public sealed class NavmeshFlightQuery
         if (leadDelta.LengthSquared() <= 0.000001f)
             return null;
 
+        var maxApproachHorizontal = HorizontalDistanceXZ(requestedTarget, transitionPoint);
+        if (maxApproachHorizontal < transitionTolerance)
+            return null;
+
         leadDelta = Vector2.Normalize(leadDelta);
-        var approachHorizontal = Math.Clamp(verticalDrop, transitionTolerance, HorizontalDistanceXZ(requestedTarget, transitionPoint));
+        var approachHorizontal = Math.Clamp(verticalDrop, transitionTolerance, maxApproachHorizontal);
         var candidate = new Vector3
         (
             transitionPoint.X - (leadDelta.X  * approachHorizontal),
@@ -875,7 +877,7 @@ public sealed class NavmeshFlightQuery
         [
             new()
             {
-                NavigationMode           = NavigationMode.Flight,
+                NavigationMode         = NavigationMode.Flight,
                 SegmentKind            = NavigationSegmentKind.FlightTraverse,
                 AllowVerticalControl   = true,
                 GeometryKind           = PlannerSegmentGeometryKind.DiscretePoints,
@@ -940,7 +942,7 @@ public sealed class NavmeshFlightQuery
             [
                 new()
                 {
-                    NavigationMode           = NavigationMode.Flight,
+                    NavigationMode         = NavigationMode.Flight,
                     SegmentKind            = NavigationSegmentKind.FlightTraverse,
                     AllowVerticalControl   = true,
                     GeometryKind           = PlannerSegmentGeometryKind.DiscretePoints,
