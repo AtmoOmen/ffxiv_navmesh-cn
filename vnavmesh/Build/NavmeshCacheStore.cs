@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text;
 using vnavmesh.Build.Custom.Abstractions;
 using vnavmesh.Core.Build;
-using vnavmesh.Core.Build.Models;
 using vnavmesh.Core.Utils;
 using vnavmesh.Internal;
 
@@ -13,7 +12,7 @@ public sealed class NavmeshCacheStore
 {
     private const string CACHE_ACCESS_SUFFIX = ".lastaccess";
 
-    private readonly PluginConfig config;
+    private readonly PluginConfig  config;
     private readonly DirectoryInfo cacheDirectory;
 
     private readonly ConcurrentDictionary<string, Task>  cacheWriteTasks          = new();
@@ -25,7 +24,7 @@ public sealed class NavmeshCacheStore
         PluginConfig config
     )
     {
-        this.config = config;
+        this.config    = config;
         cacheDirectory = paths.MeshCacheDirectory;
         cacheDirectory.Create();
     }
@@ -44,6 +43,7 @@ public sealed class NavmeshCacheStore
         string               buildSignature,
         List<uint>           layers,
         StopWatchTimer       totalTimer,
+        CancellationToken    volumeLoadCancel,
         out Navmesh?         navmesh
     )
     {
@@ -58,10 +58,10 @@ public sealed class NavmeshCacheStore
             var cacheReadTimer = StopWatchTimer.Create();
             Log($"缓存加载。文件: {cache.FullName}");
 
-            using var stream = new FileStream(cache.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 22, FileOptions.SequentialScan);
+            using var stream = new FileStream(cache.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
             using var reader = new BinaryReader(stream);
 
-            var (mesh, cacheTelemetry, requiresRewrite) = Navmesh.Deserialize(reader, customization.Version, buildSignature);
+            var (mesh, cacheTelemetry, requiresRewrite) = Navmesh.Deserialize(reader, customization.Version, buildSignature, volumeLoadCancel);
 
             Log($"缓存已读取。耗时: {cacheReadTimer.Value().TotalMilliseconds:f1} ms");
             LogCacheSegment("读取", cacheTelemetry.Mesh);
@@ -142,7 +142,7 @@ public sealed class NavmeshCacheStore
         return false;
     }
 
-    public void MoveRawBuildToCache
+    public static void MoveRawBuildToCache
     (
         string   cacheKey,
         FileInfo rawFile,
@@ -171,7 +171,7 @@ public sealed class NavmeshCacheStore
         }
     }
 
-    public bool RecordAccess
+    public static bool RecordAccess
     (
         FileInfo cache
     )
@@ -241,7 +241,7 @@ public sealed class NavmeshCacheStore
             cache.Directory?.Create();
             Log($"后台写入缓存。文件: {cache.FullName}");
 
-            var serializeTimer = StopWatchTimer.Create();
+            var                    serializeTimer = StopWatchTimer.Create();
             Navmesh.CacheTelemetry telemetry;
 
             using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 22, FileOptions.SequentialScan))

@@ -41,7 +41,7 @@ public static class VoxelSearch
         var preferredVoxel   = VoxelMap.INVALID_VOXEL;
         var belowFloorSlack  = MathF.Max(volume.Levels[^1].CellSize.Y * 0.5f, 0.25f);
 
-        foreach (var v in volume.RootTile.EnumerateLeafVoxels(center - halfExtent, center + halfExtent))
+        foreach (var v in volume.EnumerateLeafVoxels(center - halfExtent, center + halfExtent))
         {
             if (!v.empty)
                 continue;

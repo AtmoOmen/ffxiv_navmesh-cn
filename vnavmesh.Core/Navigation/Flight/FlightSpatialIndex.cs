@@ -61,15 +61,15 @@ public sealed class FlightSpatialIndex
         if (volumeQuery() is not { } query)
             return new(VoxelMap.INVALID_VOXEL, point, point, null, false);
 
-        var volume            = query.Volume;
-        var leafCellSize      = volume.Levels[^1].CellSize;
-        var surfaceSnapHeight = MathF.Max(leafCellSize.Y * 2f, 0.75f);
-        var probeLift         = MathF.Max(surfaceSnapHeight,   MathF.Min(halfExtentY, leafCellSize.Y * 4f));
-        var floorProbePoint   = point + (Vector3.UnitY * probeLift);
-        var floor             = floorProbe?.Invoke(floorProbePoint, halfExtentXZ);
-        var searchPoint       = point;
-        float? minCandidateY  = null;
-        var usedSurfaceAnchor = false;
+        var    volume            = query.Volume;
+        var    leafCellSize      = volume.Levels[^1].CellSize;
+        var    surfaceSnapHeight = MathF.Max(leafCellSize.Y * 2f, 0.75f);
+        var    probeLift         = MathF.Max(surfaceSnapHeight,   MathF.Min(halfExtentY, leafCellSize.Y * 4f));
+        var    floorProbePoint   = point + (Vector3.UnitY * probeLift);
+        var    floor             = floorProbe?.Invoke(floorProbePoint, halfExtentXZ);
+        var    searchPoint       = point;
+        float? minCandidateY     = null;
+        var    usedSurfaceAnchor = false;
 
         if (floor is { } floorPoint                     &&
             point.Y >= floorPoint.Y - surfaceSnapHeight &&
@@ -84,7 +84,7 @@ public sealed class FlightSpatialIndex
                 IsVoxelLikelyBelowSurface(requestedLeaf.voxel, minCandidateY.Value))
             {
                 var searchLift = MathF.Max(MathF.Max(leafCellSize.Y * 0.85f, 0.45f), minCandidateY.Value - floorPoint.Y);
-                searchPoint       = point with { Y = MathF.Max(point.Y, floorPoint.Y + searchLift) };
+                searchPoint       = point with { Y = MathF.Max(point.Y,              floorPoint.Y        + searchLift) };
                 usedSurfaceAnchor = true;
             }
         }
@@ -124,8 +124,8 @@ public sealed class FlightSpatialIndex
                 MathF.Max(options.PathTolerance, float.Epsilon)
             )
         );
-        var boundsMin = volume.RootTile.BoundsMin + clampPadding;
-        var boundsMax = volume.RootTile.BoundsMax - clampPadding;
+        var boundsMin = volume.BoundsMin + clampPadding;
+        var boundsMax = volume.BoundsMax - clampPadding;
         var clamped   = Vector3.Clamp(p, boundsMin, boundsMax);
         var usedClamp = Vector3.DistanceSquared(clamped, p) > 0.000001f;
 
@@ -143,8 +143,8 @@ public sealed class FlightSpatialIndex
 
         var searchLimit = MathF.Max
         (
-            volume.RootTile.BoundsMax.X - volume.RootTile.BoundsMin.X,
-            MathF.Max(volume.RootTile.BoundsMax.Y - volume.RootTile.BoundsMin.Y, volume.RootTile.BoundsMax.Z - volume.RootTile.BoundsMin.Z)
+            volume.BoundsMax.X - volume.BoundsMin.X,
+            MathF.Max(volume.BoundsMax.Y - volume.BoundsMin.Y, volume.BoundsMax.Z - volume.BoundsMin.Z)
         );
         var expandedHalfExtent = halfExtent;
         var expansionStep = new Vector3

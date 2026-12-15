@@ -64,7 +64,7 @@ internal sealed class CustomizationPreviewBuilder
                 settings.Flyable              = customization.IsFlyingSupported(scene);
                 settings.CustomizationVersion = customization.Version;
                 settings.OffMeshConnections.AddRange(OffMeshConnectionMetadataRegistry.Collect(customization));
-                var signature = NavmeshBuilder.ComputeBuildSignature(extractor, settings);
+                var signature = settings.BuildSignature();
                 token.ThrowIfCancellationRequested();
                 var navigation = await manager.BuildExternalNavmesh
                                  (

@@ -172,16 +172,6 @@ public class NavmeshBuilder
     public BuildTelemetrySummary? LastBuildTelemetry       { get; private set; }
     public long                   TotalEstimatedTileWeight { get; }
 
-    public static string ComputeBuildSignature
-    (
-        SceneExtractor  scene,
-        NavmeshSettings settings
-    )
-    {
-        var groundTiles = ResolveGroundTileCount(scene, settings);
-        return $"{settings.BuildSignature()}GroundTiles={groundTiles};";
-    }
-
     private readonly TileBuildInput[]                _tileInputs;
     private readonly int[]                           _tileBuildOrder;
     private readonly RasterJob[]                     _geometryJobs;
@@ -218,10 +208,9 @@ public class NavmeshBuilder
         BuildSignature = Settings.BuildSignature();
         Scene          = scene;
 
-        BoundsMin      = new(WorldBoundsMin);
-        BoundsMax      = new(WorldBoundsMax);
-        NumTilesX      = NumTilesZ = ResolveGroundTileCount(Scene, Settings);
-        BuildSignature = $"{BuildSignature}GroundTiles={NumTilesX};";
+        BoundsMin = new(WorldBoundsMin);
+        BoundsMax = new(WorldBoundsMax);
+        NumTilesX = NumTilesZ = ResolveGroundTileCount(Scene, Settings);
         NavmeshBuildLog.Debug($"[NavmeshBuilder] 开始构建 {NumTilesX}x{NumTilesZ} 路网，自定义版本 = {settings.CustomizationVersion}");
 
         var navmeshParams = new DtNavMeshParams
@@ -622,32 +611,17 @@ public class NavmeshBuilder
             if (built.MeshData != null)
                 Navmesh.Mesh.AddTile(built.MeshData, 0, 0, out _);
 
-            if (Navmesh.Volume != null && built.VolumeColumn != null)
-            {
-                var parent      = Navmesh.Volume;
-                var shift       = parent.RootTile.SubdivisionCount;
-                var cellYCount  = parent.Levels[0].NumCellsY;
-                var parentIndex = parent.Levels[0].VoxelToIndex(tileIndex % NumTilesX, 0, tileIndex / NumTilesX);
-
-                for (var y = 0; y < cellYCount; ++y)
-                {
-                    var contents = built.VolumeColumn.Contents[y];
-                    if ((contents & VoxelMap.VOXEL_OCCUPIED_BIT) == 0)
-                        continue;
-
-                    if ((contents & VoxelMap.VOXEL_ID_MASK) != VoxelMap.VOXEL_ID_MASK)
-                        contents += (ushort)shift;
-
-                    parent.RootTile.Contents[parentIndex + y] = contents;
-                }
-
-                parent.RootTile.AddSubdivisions(built.VolumeColumn.Subdivision);
-                foreach (var (voxel, topY) in built.VolumeColumn.SurfaceTops)
-                    parent.RecordSurfaceTop(voxel, topY);
-            }
-
             if (collectIntermediates && built.DebugResult != null)
                 debugResults.Add(built.DebugResult);
+        }
+
+        if (Navmesh.Volume != null)
+        {
+            var volumeColumns = new VolumeRootColumnBuildResult?[builtTiles.Count];
+            for (var tileIndex = 0; tileIndex < builtTiles.Count; ++tileIndex)
+                volumeColumns[tileIndex] = builtTiles[tileIndex].VolumeColumn;
+
+            Navmesh.Volume.MergeBuiltColumns(volumeColumns, NumTilesX);
         }
 
         Navmesh.GeneratedClimbDownLinkCount = climbLinks;

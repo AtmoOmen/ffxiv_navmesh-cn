@@ -251,8 +251,8 @@ public class NavmeshCustomization
         };
         offMeshPoly.SetArea((int)area);
         offMeshPoly.SetPolyType(DtPolyTypes.DT_POLYTYPE_OFFMESH_CONNECTION);
-        offMeshPoly.verts[0] = vertexIndex;
-        offMeshPoly.verts[1] = vertexIndex + 1;
+        offMeshPoly.verts[0] = (ushort)vertexIndex;
+        offMeshPoly.verts[1] = (ushort)(vertexIndex + 1);
 
         startTile.data.header.polyCount       += 1;
         startTile.data.header.vertCount       += 2;
@@ -277,13 +277,10 @@ public class NavmeshCustomization
                         DT_OFFMESH_CON_BIDIR :
                         0,
             side   = DtNavMeshBuilder.ClassifyOffMeshPoint(projectedEnd, startTile.data.header.bmin, startTile.data.header.bmax),
-            userId = 0,
-            pos =
-            {
-                [0] = projectedStart,
-                [1] = projectedEnd
-            }
+            userId = 0
         };
+        offMeshConnection.pos[0]       = projectedStart;
+        offMeshConnection.pos[1]       = projectedEnd;
         startTile.data.offMeshCons[^1] = offMeshConnection;
 
         var offMeshRef = EncodePolyId(DecodePolyIdSalt(startRef), startTile.index, polyIndex);
@@ -293,46 +290,51 @@ public class NavmeshCustomization
             new(projectedStart.ToSystem(), projectedEnd.ToSystem(), kind, bidirectional, 0, traversalProfile),
             true
         );
-        var idx  = AllocLink(startTile);
-        var link = startTile.links[idx];
-        link.refs             = startRef;
-        link.edge             = 0;
-        link.side             = 0xff;
-        link.bmin             = link.bmax = 0;
-        link.next             = offMeshPoly.firstLink;
-        offMeshPoly.firstLink = idx;
 
-        idx                 = AllocLink(startTile);
-        link                = startTile.links[idx];
-        link.refs           = offMeshRef;
-        link.edge           = 0xff;
-        link.side           = 0xff;
-        link.bmin           = link.bmax = 0;
-        link.next           = startPoly.firstLink;
-        startPoly.firstLink = idx;
+        ref var storedOffMeshPoly = ref startTile.data.polys[^1];
+        ref var storedStartPoly   = ref startTile.data.polys[startPoly.index];
 
-        idx                   = AllocLink(startTile);
-        link                  = startTile.links[idx];
-        link.refs             = endRef;
-        link.edge             = 1;
-        link.side             = (byte)offMeshConnection.side;
-        link.bmin             = link.bmax = 0;
-        link.next             = offMeshPoly.firstLink;
-        offMeshPoly.firstLink = idx;
+        var     idx   = AllocLink(startTile);
+        ref var link0 = ref startTile.links[idx];
+        link0.refs                  = startRef;
+        link0.edge                  = 0;
+        link0.side                  = 0xff;
+        link0.bmin                  = link0.bmax = 0;
+        link0.next                  = storedOffMeshPoly.firstLink;
+        storedOffMeshPoly.firstLink = idx;
+
+        idx = AllocLink(startTile);
+        ref var link1 = ref startTile.links[idx];
+        link1.refs                = offMeshRef;
+        link1.edge                = 0xff;
+        link1.side                = 0xff;
+        link1.bmin                = link1.bmax = 0;
+        link1.next                = storedStartPoly.firstLink;
+        storedStartPoly.firstLink = idx;
+
+        idx = AllocLink(startTile);
+        ref var link2 = ref startTile.links[idx];
+        link2.refs                  = endRef;
+        link2.edge                  = 1;
+        link2.side                  = (byte)offMeshConnection.side;
+        link2.bmin                  = link2.bmax = 0;
+        link2.next                  = storedOffMeshPoly.firstLink;
+        storedOffMeshPoly.firstLink = idx;
 
         if (bidirectional)
         {
             var reverseSide = offMeshConnection.side == 0xff ?
                                   (byte)0xff :
                                   (byte)DtUtils.OppositeTile(offMeshConnection.side);
-            idx               = AllocLink(endTile);
-            link              = endTile.links[idx];
-            link.refs         = offMeshRef;
-            link.edge         = 0xff;
-            link.side         = reverseSide;
-            link.bmin         = link.bmax = 0;
-            link.next         = endPoly.firstLink;
-            endPoly.firstLink = idx;
+            ref var storedEndPoly = ref endTile.data.polys[endPoly.index];
+            idx = AllocLink(endTile);
+            ref var link3 = ref endTile.links[idx];
+            link3.refs              = offMeshRef;
+            link3.edge              = 0xff;
+            link3.side              = reverseSide;
+            link3.bmin              = link3.bmax = 0;
+            link3.next              = storedEndPoly.firstLink;
+            storedEndPoly.firstLink = idx;
         }
     }
 

@@ -77,9 +77,6 @@ try
 
     await StopProgressReporter();
 
-    if (builder.Navmesh.Volume != null)
-        builder.Navmesh.Volume.CompactRetainedState();
-
     Directory.CreateDirectory(Path.GetDirectoryName(manifest.RawNavmeshPath) ?? ".");
 
     await using (var rawStream = new FileStream(manifest.RawNavmeshPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 22, FileOptions.SequentialScan))

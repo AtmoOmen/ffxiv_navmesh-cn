@@ -39,7 +39,7 @@ public sealed class VoxelTopologyIndex
 
     private readonly Dictionary<ushort, TopologyTile> topologyTiles = [];
 
-    internal Dictionary<ushort, TopologyTile> Tiles => topologyTiles;
+    internal         Dictionary<ushort, TopologyTile>             Tiles => topologyTiles;
     private readonly Dictionary<TopologyRegion, TopologyRegion[]> topologyNeighbours = [];
     private readonly Dictionary<TopologyRegion, int>              componentByRegion  = [];
     private readonly List<ConnectedComponent>                     components         = [];
@@ -177,16 +177,16 @@ public sealed class VoxelTopologyIndex
         if (topologyTiles.TryGetValue(rootIndex, out var existing))
             return existing;
 
-        var root   = Volume.RootTile;
-        var bounds = root.CalculateSubdivisionBounds(Level0.IndexToVoxel(rootIndex));
+        Volume.EnsureMaterialized();
+        var bounds = Volume.CalculateL0Bounds(Level0.IndexToVoxel(rootIndex));
         var sizeX  = Level1.NumCellsX * Level2.NumCellsX;
         var sizeY  = Level1.NumCellsY * Level2.NumCellsY;
         var sizeZ  = Level1.NumCellsZ * Level2.NumCellsZ;
-        var cell   = root.GetCell(rootIndex);
+        var cell   = Volume.GetL0Cell(rootIndex);
 
-        if ((cell & VoxelMap.VOXEL_OCCUPIED_BIT) == 0 || cell == ushort.MaxValue)
+        if (cell <= 0)
         {
-            var empty = cell != ushort.MaxValue;
+            var empty = cell == VoxelMap.CELL_EMPTY;
             TopologyRun[] uniformRuns = empty ?
                                             [new(0, sizeY, 0)] :
                                             [];
@@ -198,7 +198,7 @@ public sealed class VoxelTopologyIndex
             return uniform;
         }
 
-        var   middle         = root.GetSubdivision(cell & VoxelMap.VOXEL_ID_MASK);
+        var   l1BlockIndex   = cell - 1;
         var   wordsPerColumn = (sizeY + 63) / 64;
         var   columnCount    = sizeX        * sizeZ;
         var   emptyColumns   = ArrayPool<ulong>.Shared.Rent(columnCount * wordsPerColumn);
@@ -213,8 +213,8 @@ public sealed class VoxelTopologyIndex
             for (var middleX = 0; middleX < Level1.NumCellsX; middleX++)
             for (var middleY = 0; middleY < Level1.NumCellsY; middleY++)
             {
-                var middleCell = middle.GetCell(Level1.VoxelToIndex(middleX, middleY, middleZ));
-                if (middleCell == ushort.MaxValue)
+                var middleCell = Volume.GetL1Cell(l1BlockIndex, Level1.VoxelToIndex(middleX, middleY, middleZ));
+                if (middleCell == VoxelMap.CELL_SOLID)
                     continue;
 
                 var baseY = middleY * Level2.NumCellsY;
@@ -226,18 +226,18 @@ public sealed class VoxelTopologyIndex
                 {
                     var column = ((baseZ + leafZ) * sizeX) + baseX + leafX;
 
-                    if ((middleCell & VoxelMap.VOXEL_OCCUPIED_BIT) == 0)
+                    if (middleCell == VoxelMap.CELL_EMPTY)
                     {
                         SetEmptySpan(column, baseY, baseY + Level2.NumCellsY);
                         continue;
                     }
 
-                    var leaf  = middle.GetSubdivision(middleCell & VoxelMap.VOXEL_ID_MASK);
-                    var start = -1;
+                    var l2BlockIndex = middleCell - 1;
+                    var start        = -1;
 
                     for (var leafY = 0; leafY < Level2.NumCellsY; leafY++)
                     {
-                        var empty = (leaf.GetCell(Level2.VoxelToIndex(leafX, leafY, leafZ)) & VoxelMap.VOXEL_OCCUPIED_BIT) == 0;
+                        var empty = !Volume.IsL2CellSolid(l2BlockIndex, Level2.VoxelToIndex(leafX, leafY, leafZ));
 
                         if (empty)
                         {

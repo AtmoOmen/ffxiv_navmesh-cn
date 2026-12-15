@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Text;
-using DotRecast.Detour;
 using FFXIVClientStructs.FFXIV.Common.Component.BGCollision.Math;
 using vnavmesh.Build.Custom;
 using vnavmesh.Build.Custom.Abstractions;
@@ -13,7 +12,6 @@ using vnavmesh.Core.Utils;
 using vnavmesh.Internal;
 using vnavmesh.Query;
 using Action = System.Action;
-using NavmeshBuilder = vnavmesh.Core.Build.NavmeshBuilder;
 
 namespace vnavmesh.Build;
 
@@ -112,6 +110,40 @@ public sealed class NavmeshManager
             $"执行算路。起点: {from:f3} 终点: {to:f3}"
         );
 
+    internal Task<PostprocessedPath> QueryFlagPathDetailed
+    (
+        Vector3           from,
+        Vector3           flagMarker,
+        bool              flying,
+        float             range          = 0,
+        CancellationToken externalCancel = default
+    ) =>
+        RunPathQuery
+        (
+            externalCancel,
+            (combined, query) =>
+            {
+                var dest = query.FindReachablePointOnFloor(from, flagMarker, 0);
+                if (dest == null)
+                    return new()
+                    {
+                        Status = PathfindStatus.Failed,
+                        RequestedMode = flying ?
+                                            NavigationMode.Flight :
+                                            NavigationMode.Ground,
+                        RequestedDestination = flagMarker,
+                        FinalDestination     = flagMarker
+                    };
+
+                var plannerResult = flying ?
+                                        query.PlanVolumePathDetailed(from, dest.Value, combined.Token) :
+                                        query.PlanMeshPathDetailed(from, dest.Value, range, combined.Token);
+                return query.Postprocess(plannerResult, combined.Token);
+            },
+            $"发起旗标算路。起点: {from} 旗标: {flagMarker}",
+            $"执行旗标算路。起点: {from:f3} 旗标: {flagMarker:f3}"
+        );
+
     internal Task<PostprocessedPath> QueryStraightPathDetailed
     (
         Vector3           from,
@@ -144,13 +176,13 @@ public sealed class NavmeshManager
     )
     {
         if (Navmesh == null ||
-            Query == null)
+            Query   == null)
             throw new InvalidOperationException("无法生成位图。导航路网数据未就绪");
 
-        var startPolys     = startingPositions.Select(position => Query.FindNearestMeshPoly(position));
-        var reachablePolys = Query.FindReachableMeshPolys([.. startPolys]);
-        HashSet<long> polysInbounds = [];
-        Vector3 min = new(1024), max = new(-1024);
+        var           startPolys     = startingPositions.Select(position => Query.FindNearestMeshPoly(position));
+        var           reachablePolys = Query.FindReachableMeshPolys([.. startPolys]);
+        HashSet<long> polysInbounds  = [];
+        Vector3       min            = new(1024), max = new(-1024);
 
         foreach (var p in reachablePolys)
         {
@@ -160,6 +192,7 @@ public sealed class NavmeshManager
             for (var i = 0; i < poly.vertCount; ++i)
             {
                 var v = NavmeshBitmap.GetVertex(tile, poly.verts[i]);
+
                 if (!AreInBounds(v))
                 {
                     inside = false;
@@ -213,7 +246,7 @@ public sealed class NavmeshManager
             {
                 loadTaskProgress = 0;
                 using var resetLoadProgress = new OnDispose(() => loadTaskProgress = -1);
-                var cutsceneStart = DateTime.Now;
+                var       cutsceneStart     = DateTime.Now;
 
                 while (SceneKeyMonitor.IsInCutscene)
                 {
@@ -254,10 +287,6 @@ public sealed class NavmeshManager
                                                async () =>
                                                {
                                                    var result = await BuildNavmesh(scene, cacheKey, allowLoadFromCache, cancel);
-                                                   cancel.ThrowIfCancellationRequested();
-                                                   var prepareTimer = StopWatchTimer.Create();
-                                                   result.Navmesh.PrepareForQueries();
-                                                   Log($"导航查询数据后台准备耗时: {prepareTimer.Value().TotalMilliseconds:f1} 毫秒");
                                                    cancel.ThrowIfCancellationRequested();
                                                    return result;
                                                },
@@ -366,91 +395,94 @@ public sealed class NavmeshManager
         Log($"构建任务开始。键: {cacheKey}");
         var customization = customizationSource.ResolveForScene(scene);
         Log($"自定义数据搜寻获取。区域: {scene.TerritoryID} 类型: {customization.GetType()}");
-        var layers        = scene.FestivalLayers.ToList();
-        var buildSnapshot = await CreateBuildSnapshot(scene, customization, cancel);
-        var cache         = cacheStore.GetCacheFile(cacheKey);
+        var layers         = scene.FestivalLayers.ToList();
+        var settings       = CreateBuildSettings(scene, customization);
+        var buildSignature = settings.BuildSignature();
+        var cache          = cacheStore.GetCacheFile(cacheKey);
 
-        if (allowLoadFromCache &&
-            cacheStore.TryLoad(cache, cacheKey, customization, buildSnapshot.Settings, buildSnapshot.BuildSignature, layers, totalTimer, out var cached) &&
+        if (allowLoadFromCache                                                                                                       &&
+            cacheStore.TryLoad(cache, cacheKey, customization, settings, buildSignature, layers, totalTimer, cancel, out var cached) &&
             cached != null)
             return (cached, null);
 
         cancel.ThrowIfCancellationRequested();
+        var buildScene = await ExtractBuildScene(scene, customization, cancel);
+        cancel.ThrowIfCancellationRequested();
         var buildTimer = StopWatchTimer.Create();
         var rawFile = await externalBuildClient.RunBuildAsync
-        (
-            cacheKey,
-            buildSnapshot.Scene,
-            buildSnapshot.Settings,
-            progress =>
-            {
-                Interlocked.Exchange(ref loadTaskProgress, Math.Clamp((float)progress, 0, 0.99f));
-            },
-            cancel
-        );
+                      (
+                          cacheKey,
+                          buildScene,
+                          settings,
+                          progress => { Interlocked.Exchange(ref loadTaskProgress, Math.Clamp((float)progress, 0, 0.99f)); },
+                          cancel
+                      );
         Interlocked.Exchange(ref loadTaskProgress, 0.99f);
         Log($"外置冷构建耗时: {buildTimer.Value().TotalMilliseconds:f1} 毫秒");
 
         Navmesh runtimeMesh;
+
         await using (var stream = new FileStream
-                         (rawFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 22, FileOptions.SequentialScan | FileOptions.Asynchronous))
+                         (rawFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan | FileOptions.Asynchronous))
         using (var reader = new BinaryReader(stream, Encoding.UTF8, true))
         {
-            var (mesh, cacheTelemetry, _) = Navmesh.Deserialize(reader, customization.Version, buildSnapshot.BuildSignature);
+            var (mesh, cacheTelemetry, _) = Navmesh.Deserialize(reader, customization.Version, buildSignature, cancel);
             Log($"缓存段 Mesh 外置构建读取耗时 {cacheTelemetry.Mesh.Duration.TotalMilliseconds:f1} ms");
             Log($"缓存段 Volume 外置构建读取耗时 {cacheTelemetry.Volume.Duration.TotalMilliseconds:f1} ms");
-            mesh.RegisterBuildTimeOffMeshConnections(buildSnapshot.Settings.OffMeshConnections);
+            mesh.RegisterBuildTimeOffMeshConnections(settings.OffMeshConnections);
             customization.CustomizeMesh(mesh, layers);
             runtimeMesh = mesh with { CustomizationApplied = true };
         }
 
         var cacheWriteTimer = StopWatchTimer.Create();
-        cacheStore.MoveRawBuildToCache(cacheKey, rawFile, cache);
+        NavmeshCacheStore.MoveRawBuildToCache(cacheKey, rawFile, cache);
         Log($"缓存写入耗时: {cacheWriteTimer.Value().TotalMilliseconds:f1} 毫秒");
 
-        if (cacheStore.RecordAccess(cache))
+        if (NavmeshCacheStore.RecordAccess(cache))
             cacheStore.RemoveExpired();
-
-        if (runtimeMesh.Volume != null)
-        {
-            var compactTimer = StopWatchTimer.Create();
-            runtimeMesh.Volume.CompactRetainedState();
-            Log($"飞行体素常驻压缩耗时: {compactTimer.Value().TotalMilliseconds:f1} 毫秒");
-        }
 
         Log($"总构建耗时: {totalTimer.Value().TotalMilliseconds:f1} 毫秒");
         Interlocked.Add(ref loadTaskProgress, 0.01f);
         return (runtimeMesh, null);
     }
 
-    private static async Task<(BuildScene Scene, NavmeshSettings Settings, string BuildSignature)> CreateBuildSnapshot
+    private static NavmeshSettings CreateBuildSettings
+    (
+        SceneDefinition      scene,
+        NavmeshCustomization customization
+    )
+    {
+        var settings = customization.GetBuildSettings(scene);
+        settings.Flyable              = customization.IsFlyingSupported(scene);
+        settings.CustomizationVersion = customization.Version;
+        settings.OffMeshConnections.AddRange(OffMeshConnectionMetadataRegistry.Collect(customization));
+        return settings;
+    }
+
+    private static Task<BuildScene> ExtractBuildScene
     (
         SceneDefinition      scene,
         NavmeshCustomization customization,
         CancellationToken    cancel
     ) =>
-        await Task.Run
+        Task.Run<BuildScene>
         (
             () =>
             {
                 cancel.ThrowIfCancellationRequested();
-                var settings = customization.GetBuildSettings(scene);
-                settings.Flyable              = customization.IsFlyingSupported(scene);
-                settings.CustomizationVersion = customization.Version;
-                settings.OffMeshConnections.AddRange(OffMeshConnectionMetadataRegistry.Collect(customization));
                 var extractor = new SceneExtractor(scene);
                 customization.CustomizeScene(extractor);
-                return (extractor, settings, NavmeshBuilder.ComputeBuildSignature(extractor, settings));
+                return extractor;
             },
             cancel
         );
 
     private Task<PostprocessedPath> RunPathQuery
     (
-        CancellationToken externalCancel,
+        CancellationToken                                              externalCancel,
         Func<CancellationTokenSource, NavmeshQuery, PostprocessedPath> execute,
-        string startMessage,
-        string runMessage
+        string                                                         startMessage,
+        string                                                         runMessage
     )
     {
         if (currentCancelSource == null)
@@ -626,29 +658,7 @@ public sealed class NavmeshManager
     {
         navmesh.ReleaseRetainedState();
         Log($"旧场景重资源已释放: {reason}");
-
-        if (navmesh.Volume != null)
-            RequestBackgroundCollection(reason);
     }
-
-    private static void RequestBackgroundCollection
-    (
-        string reason
-    ) =>
-        _ = Task.Run
-        (() =>
-            {
-                try
-                {
-                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, false, false);
-                    Log($"已请求后台垃圾回收: {reason}");
-                }
-                catch (Exception ex)
-                {
-                    Log($"请求内存压缩失败: {ex}");
-                }
-            }
-        );
 
     private static void LogTaskError
     (

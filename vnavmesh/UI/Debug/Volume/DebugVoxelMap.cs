@@ -125,7 +125,7 @@ public class DebugVoxelMap : IDisposable
                 ($"层级 {level}：{_numSubdivPerLevel[level]} 个细分节点，{_numLeavesPerLevel[level]} 个叶节点，大小={l.CellSize:f3}，数量={l.NumCellsX}x{l.NumCellsY}x{l.NumCellsZ}");
         }
 
-        DrawTile(_vm.RootTile, "根瓦片 (Root tile)");
+        DrawRootTile("根瓦片 (Root tile)");
 
         using (var nv = _tree.Node($"查询节点 ({_query?.NodeSpan.Length})###query", _query == null || _query.NodeSpan.Length == 0))
         {
@@ -165,81 +165,228 @@ public class DebugVoxelMap : IDisposable
         ulong voxel
     ) => VisualizeCell(_vm.VoxelBounds(voxel, 0), 0xff0080ff);
 
-    private void InitTile
-    (
-        VolumeTile tile
-    )
-    {
-        for (var i = 0; i < tile.CellCount; ++i)
-        {
-            var t = tile.GetCell(i);
-            if ((t & VoxelMap.VOXEL_ID_MASK) == VoxelMap.VOXEL_ID_MASK)
-                ++_numLeavesPerLevel[tile.Level];
-        }
-
-        _numSubdivPerLevel[tile.Level] += tile.SubdivisionCount;
-        foreach (ref readonly var sub in tile.Subdivisions)
-            InitTile(sub);
-    }
-
     private void EnsureTileStatsInitialized()
     {
         if (_statsInitialized)
             return;
 
+        _vm.EnsureMaterialized();
         Array.Clear(_numSubdivPerLevel);
         Array.Clear(_numLeavesPerLevel);
-        InitTile(_vm.RootTile);
+
+        var l0Total = _vm.Levels[0].NumCellsTotal;
+
+        for (var i = 0; i < l0Total; ++i)
+        {
+            var cell = _vm.GetL0Cell(i);
+            if (cell == VoxelMap.CELL_SOLID)
+                ++_numLeavesPerLevel[0];
+        }
+
+        _numSubdivPerLevel[0] = _vm.L1BlockCount;
+
+        var l1CellsPerBlock = _vm.L1CellsPerBlock;
+
+        for (var b = 0; b < _vm.L1BlockCount; ++b)
+        for (var i = 0; i < l1CellsPerBlock; ++i)
+        {
+            var cell = _vm.GetL1Cell(b, i);
+            if (cell == VoxelMap.CELL_SOLID)
+                ++_numLeavesPerLevel[1];
+        }
+
+        _numSubdivPerLevel[1] = _vm.L2BlockCount;
+
+        var l2CellsPerBlock = _vm.L2CellsPerBlock;
+
+        for (var b = 0; b < _vm.L2BlockCount; ++b)
+        for (var i = 0; i < l2CellsPerBlock; ++i)
+        {
+            if (_vm.IsL2CellSolid(b, i))
+                ++_numLeavesPerLevel[2];
+        }
+
         _statsInitialized = true;
     }
 
-    private void DrawTile
+    private void DrawRootTile
     (
-        VolumeTile tile,
-        string     name
+        string name
     )
     {
-        using var nr = _tree.Node($"{name}: {tile.BoundsMin:f3} - {tile.BoundsMax:f3} ({tile.SubdivisionCount} subtiles)");
+        using var nr = _tree.Node($"{name}: {_vm.BoundsMin:f3} - {_vm.BoundsMax:f3} ({_vm.L1BlockCount} L1 blocks, {_vm.L2BlockCount} L2 blocks)");
         if (nr.SelectedOrHovered)
-            VisualizeTile(tile);
+            VisualizeRootTile();
         if (!nr.Opened)
             return;
 
-        for (var i = 0; i < tile.CellCount; i++)
-            if ((tile.GetCell(i) & VoxelMap.VOXEL_OCCUPIED_BIT) != 0)
-            {
-                var v  = IndexToVoxel(tile, i);
-                var cn = $"{v.x}x{v.y}x{v.z}";
-                var id = tile.GetCell(i) & VoxelMap.VOXEL_ID_MASK;
+        var l0Desc = _vm.Levels[0];
 
-                if (id == VoxelMap.VOXEL_ID_MASK)
-                {
-                    // fully solid
-                    if (_tree.LeafNode($"{v.x}x{v.y}x{v.z}").SelectedOrHovered)
-                        VisualizeCell(tile.CalculateSubdivisionBounds(v), 0xff0080ff);
-                }
-                else
-                {
-                    // subdivided
-                    DrawTile(tile.GetSubdivision(id), $"{cn} -> #{id}");
-                }
+        for (var i = 0; i < l0Desc.NumCellsTotal; ++i)
+        {
+            var cell = _vm.GetL0Cell(i);
+            if (cell == VoxelMap.CELL_EMPTY)
+                continue;
+
+            var v      = l0Desc.IndexToVoxel((ushort)i);
+            var bounds = _vm.CalculateL0Bounds(v);
+            var cn     = $"{v.x}x{v.y}x{v.z}";
+
+            if (cell == VoxelMap.CELL_SOLID)
+            {
+                if (_tree.LeafNode(cn).SelectedOrHovered)
+                    VisualizeCell(bounds, 0xff0080ff);
             }
+            else
+                DrawL1Block(cell - 1, bounds.min, bounds.max, $"{cn} -> L1#{cell - 1}");
+        }
     }
 
-    private void VisualizeTile
+    private void DrawL1Block
     (
-        VolumeTile tile
+        int     l1BlockIndex,
+        Vector3 boundsMin,
+        Vector3 boundsMax,
+        string  name
+    )
+    {
+        using var nr = _tree.Node($"{name}: {boundsMin:f3} - {boundsMax:f3}");
+        if (nr.SelectedOrHovered)
+            VisualizeL1Block(l1BlockIndex, boundsMin, boundsMax);
+        if (!nr.Opened)
+            return;
+
+        var l1Desc = _vm.Levels[1];
+
+        for (var i = 0; i < l1Desc.NumCellsTotal; ++i)
+        {
+            var cell = _vm.GetL1Cell(l1BlockIndex, i);
+            if (cell == VoxelMap.CELL_EMPTY)
+                continue;
+
+            var v      = l1Desc.IndexToVoxel((ushort)i);
+            var bounds = _vm.CalculateL1Bounds(boundsMin, v.x, v.y, v.z);
+            var cn     = $"{v.x}x{v.y}x{v.z}";
+
+            if (cell == VoxelMap.CELL_SOLID)
+            {
+                if (_tree.LeafNode(cn).SelectedOrHovered)
+                    VisualizeCell(bounds, 0xff0080ff);
+            }
+            else
+                DrawL2Block(cell - 1, bounds.min, bounds.max, $"{cn} -> L2#{cell - 1}");
+        }
+    }
+
+    private void DrawL2Block
+    (
+        int     l2BlockIndex,
+        Vector3 boundsMin,
+        Vector3 boundsMax,
+        string  name
+    )
+    {
+        using var nr = _tree.Node($"{name}: {boundsMin:f3} - {boundsMax:f3}");
+        if (nr.SelectedOrHovered)
+            VisualizeL2Block(l2BlockIndex, boundsMin, boundsMax);
+        if (!nr.Opened)
+            return;
+
+        var l2Desc = _vm.Levels[2];
+
+        for (var i = 0; i < l2Desc.NumCellsTotal; ++i)
+        {
+            if (!_vm.IsL2CellSolid(l2BlockIndex, i))
+                continue;
+
+            var v      = l2Desc.IndexToVoxel((ushort)i);
+            var bounds = _vm.CalculateL2Bounds(boundsMin, v.x, v.y, v.z);
+            if (_tree.LeafNode($"{v.x}x{v.y}x{v.z}").SelectedOrHovered)
+                VisualizeCell(bounds, 0xff0080ff);
+        }
+    }
+
+    private void VisualizeRootTile()
+    {
+        var playerPosition = Service.ObjectTable.LocalPlayer?.Position;
+        var l0Desc         = _vm.Levels[0];
+
+        for (var i = 0; i < l0Desc.NumCellsTotal; ++i)
+        {
+            var cell = _vm.GetL0Cell(i);
+            if (cell == VoxelMap.CELL_EMPTY)
+                continue;
+
+            var bounds = _vm.CalculateL0Bounds(l0Desc.IndexToVoxel((ushort)i));
+            if (playerPosition != null &&
+                !IsBoundsWithinRenderDistance(bounds.min, bounds.max, playerPosition.Value, _renderHorizontalDistance, _renderVerticalDistance))
+                continue;
+
+            if (cell == VoxelMap.CELL_SOLID)
+                VisualizeCell(bounds, 0xff0080ff);
+            else
+                VisualizeL1Block(cell - 1, bounds.min, bounds.max);
+        }
+    }
+
+    private void VisualizeL1Block
+    (
+        int     l1BlockIndex,
+        Vector3 boundsMin,
+        Vector3 boundsMax
     )
     {
         var playerPosition = Service.ObjectTable.LocalPlayer?.Position;
-
-        if (playerPosition == null)
-        {
-            VisualizeAllTileCells(tile);
+        if (playerPosition != null &&
+            !IsBoundsWithinRenderDistance(boundsMin, boundsMax, playerPosition.Value, _renderHorizontalDistance, _renderVerticalDistance))
             return;
-        }
 
-        VisualizeTileCulled(tile, playerPosition.Value, _renderHorizontalDistance, _renderVerticalDistance);
+        var l1Desc = _vm.Levels[1];
+
+        for (var i = 0; i < l1Desc.NumCellsTotal; ++i)
+        {
+            var cell = _vm.GetL1Cell(l1BlockIndex, i);
+            if (cell == VoxelMap.CELL_EMPTY)
+                continue;
+
+            var v      = l1Desc.IndexToVoxel((ushort)i);
+            var bounds = _vm.CalculateL1Bounds(boundsMin, v.x, v.y, v.z);
+            if (playerPosition != null &&
+                !IsBoundsWithinRenderDistance(bounds.min, bounds.max, playerPosition.Value, _renderHorizontalDistance, _renderVerticalDistance))
+                continue;
+
+            if (cell == VoxelMap.CELL_SOLID)
+                VisualizeCell(bounds, 0xff0080ff);
+            else
+                VisualizeL2Block(cell - 1, bounds.min, bounds.max);
+        }
+    }
+
+    private void VisualizeL2Block
+    (
+        int     l2BlockIndex,
+        Vector3 boundsMin,
+        Vector3 boundsMax
+    )
+    {
+        var playerPosition = Service.ObjectTable.LocalPlayer?.Position;
+        if (playerPosition != null &&
+            !IsBoundsWithinRenderDistance(boundsMin, boundsMax, playerPosition.Value, _renderHorizontalDistance, _renderVerticalDistance))
+            return;
+
+        var l2Desc = _vm.Levels[2];
+
+        for (var i = 0; i < l2Desc.NumCellsTotal; ++i)
+        {
+            if (!_vm.IsL2CellSolid(l2BlockIndex, i))
+                continue;
+
+            var v      = l2Desc.IndexToVoxel((ushort)i);
+            var bounds = _vm.CalculateL2Bounds(boundsMin, v.x, v.y, v.z);
+            if (playerPosition == null ||
+                IsBoundsWithinRenderDistance(bounds.min, bounds.max, playerPosition.Value, _renderHorizontalDistance, _renderVerticalDistance))
+                VisualizeCell(bounds, 0xff0080ff);
+        }
     }
 
     private void VisualizeQuery()
@@ -324,73 +471,6 @@ public class DebugVoxelMap : IDisposable
 
             renderedBuckets++;
         }
-    }
-
-    private void VisualizeAllTileCells
-    (
-        VolumeTile tile
-    )
-    {
-        for (var i = 0; i < tile.CellCount; i++)
-        {
-            var cell = tile.GetCell(i);
-            if ((cell & VoxelMap.VOXEL_OCCUPIED_BIT) == 0)
-                continue;
-
-            var id = cell & VoxelMap.VOXEL_ID_MASK;
-
-            if (id == VoxelMap.VOXEL_ID_MASK)
-            {
-                var bounds = tile.CalculateSubdivisionBounds(IndexToVoxel(tile, i));
-                VisualizeCell(bounds, 0xff0080ff);
-            }
-            else
-                VisualizeAllTileCells(tile.GetSubdivision(id));
-        }
-    }
-
-    private void VisualizeTileCulled
-    (
-        VolumeTile tile,
-        Vector3    playerPosition,
-        float      maxHorizontalDistance,
-        float      maxVerticalDistance
-    )
-    {
-        if (!IsBoundsWithinRenderDistance(tile.BoundsMin, tile.BoundsMax, playerPosition, maxHorizontalDistance, maxVerticalDistance))
-            return;
-
-        for (var i = 0; i < tile.CellCount; i++)
-        {
-            var cell = tile.GetCell(i);
-            if ((cell & VoxelMap.VOXEL_OCCUPIED_BIT) == 0)
-                continue;
-
-            var id = cell & VoxelMap.VOXEL_ID_MASK;
-
-            if (id == VoxelMap.VOXEL_ID_MASK)
-            {
-                var bounds = tile.CalculateSubdivisionBounds(IndexToVoxel(tile, i));
-                if (IsBoundsWithinRenderDistance(bounds.min, bounds.max, playerPosition, maxHorizontalDistance, maxVerticalDistance))
-                    VisualizeCell(bounds, 0xff0080ff);
-            }
-            else
-                VisualizeTileCulled(tile.GetSubdivision(id), playerPosition, maxHorizontalDistance, maxVerticalDistance);
-        }
-    }
-
-    private static (int x, int y, int z) IndexToVoxel
-    (
-        VolumeTile tile,
-        int        index
-    )
-    {
-        var level = tile.LevelDesc;
-        var y     = index & (level.NumCellsY - 1);
-        var xz    = index >> level.ShiftYX;
-        var x     = xz & (level.NumCellsX - 1);
-        var z     = xz >> level.ShiftXZ;
-        return (x, y, z);
     }
 
     private static bool IsBoundsWithinRenderDistance

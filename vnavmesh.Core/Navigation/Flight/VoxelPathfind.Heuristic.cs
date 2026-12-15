@@ -957,8 +957,8 @@ public partial class VoxelPathfind
 
         var (min, max) = Volume.VoxelBounds(voxel, 0);
         var size     = max - min;
-        var rootMinY = Volume.RootTile.BoundsMin.Y;
-        var rootMaxY = Volume.RootTile.BoundsMax.Y;
+        var rootMinY = Volume.BoundsMin.Y;
+        var rootMaxY = Volume.BoundsMax.Y;
         var epsX     = MathF.Max(SCORE_EPSILON, MathF.Min(size.X * 0.18f, l2Desc.CellSize.X * 1.25f));
         var epsY     = MathF.Max(SCORE_EPSILON, MathF.Min(size.Y * 0.18f, l2Desc.CellSize.Y * 1.25f));
         var epsZ     = MathF.Max(SCORE_EPSILON, MathF.Min(size.Z * 0.18f, l2Desc.CellSize.Z * 1.25f));

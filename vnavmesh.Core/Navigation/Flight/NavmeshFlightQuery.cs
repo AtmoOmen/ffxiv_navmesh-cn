@@ -421,7 +421,7 @@ public sealed class NavmeshFlightQuery
         next = default;
 
         var cellSize = volume.Levels[^1].CellSize;
-        var origin   = volume.RootTile.BoundsMin;
+        var origin   = volume.BoundsMin;
         var cell     = ToLeafCell(edgePoint, origin, cellSize);
         var center   = origin  + (new Vector3(cell.X + 0.5f, cell.Y + 0.5f, cell.Z + 0.5f) * cellSize);
         var delta    = towards - center;
@@ -476,7 +476,7 @@ public sealed class NavmeshFlightQuery
 
         var volume   = query.VolumeQuery.Volume;
         var cellSize = volume.Levels[^1].CellSize;
-        var origin   = volume.RootTile.BoundsMin;
+        var origin   = volume.BoundsMin;
 
         var (sx, sy, sz) = ToLeafCell(point, origin, cellSize);
 

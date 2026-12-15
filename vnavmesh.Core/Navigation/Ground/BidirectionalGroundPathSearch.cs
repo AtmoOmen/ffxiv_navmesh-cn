@@ -543,12 +543,12 @@ public static class BidirectionalGroundPathSearch
         context.Mesh.GetTileAndPolyByRefUnsafe(currentRef, out var currentTile, out var currentPoly);
 
         DtMeshTile? previousTile = null;
-        DtPoly?     previousPoly = null;
+        DtPoly      previousPoly = default;
         if (previousRef != 0)
             context.Mesh.GetTileAndPolyByRefUnsafe(previousRef, out previousTile, out previousPoly);
 
         DtMeshTile? nextTile = null;
-        DtPoly?     nextPoly = null;
+        DtPoly      nextPoly = default;
         if (nextRef != 0)
             context.Mesh.GetTileAndPolyByRefUnsafe(nextRef, out nextTile, out nextPoly);
 

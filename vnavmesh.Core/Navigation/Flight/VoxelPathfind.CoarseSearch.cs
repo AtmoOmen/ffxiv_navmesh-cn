@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using vnavmesh.Core.Build.Flight;
 using vnavmesh.Core.Navigation.Flight.Utils;
 using vnavmesh.Core.Navigation.Flight.Models;
@@ -412,7 +413,7 @@ public partial class VoxelPathfind
         var gL1                 = VoxelMap.DecodeIndex(ref tGoal);
         var gL0c                = l0Desc.IndexToVoxel(gL0);
         var gL1c                = l1Desc.IndexToVoxel(gL1);
-        var rootMin             = Volume.RootTile.BoundsMin;
+        var rootMin             = Volume.BoundsMin;
         var coarseBias          = BuildLongRangeLateralBias(fromPoint, toPoint, 0);
         var stepBudget          = ResolveLongRangeL1BestEffortStepBudget(fromPoint, toPoint, mixedGoal);
         var totalBudget         = stepBudget;
@@ -768,7 +769,7 @@ public partial class VoxelPathfind
             var source               = LocateInterval(from);
             var destination          = LocateInterval(to);
             var requestedDestination = destination;
-            var corridor             = BuildIntervalCorridor(source, ref destination, ref to, cancel);
+            var corridor             = BuildIntervalCorridor(source, from, ref destination, ref to, cancel);
             var sourceFrontier       = new PriorityQueue<IntervalKey, float>();
             var destinationFrontier  = new PriorityQueue<IntervalKey, float>();
             var sourceRecords        = new Dictionary<IntervalKey, IntervalVisit>();
@@ -787,10 +788,18 @@ public partial class VoxelPathfind
                 destinationFrontier.Clear();
             var best         = source;
             var bestDistance = float.PositiveInfinity;
+            var bestMeet     = source;
+            var bestMeetCost = float.PositiveInfinity;
             var joined       = false;
 
             while (sourceFrontier.Count > 0 && destinationFrontier.Count > 0)
             {
+                if (joined                                                   &&
+                    sourceFrontier.TryPeek(out _, out var minForwardF)       &&
+                    destinationFrontier.TryPeek(out _, out var minBackwardF) &&
+                    (minForwardF >= bestMeetCost || minBackwardF >= bestMeetCost))
+                    break;
+
                 var forward = sourceFrontier.Count <= destinationFrontier.Count;
                 var frontier = forward ?
                                    sourceFrontier :
@@ -804,12 +813,20 @@ public partial class VoxelPathfind
                 var target = forward ?
                                  to :
                                  from;
-                var current = frontier.Dequeue();
-                var visit   = records[current];
-                if (visit.Closed)
+                if (!frontier.TryDequeue(out var current, out var currentPriority))
+                    break;
+
+                if (joined &&
+                    currentPriority >= bestMeetCost)
+                    break;
+
+                ref var visitRef = ref CollectionsMarshal.GetValueRefOrNullRef(records, current);
+                if (Unsafe.IsNullRef(ref visitRef) ||
+                    visitRef.Closed)
                     continue;
 
-                visit.Closed = true;
+                visitRef.Closed = true;
+                var visit = visitRef;
                 visitedNodes++;
                 if ((visitedNodes & 0xff) == 0)
                     cancel.ThrowIfCancellationRequested();
@@ -822,12 +839,17 @@ public partial class VoxelPathfind
                     bestDistance = distance;
                 }
 
-                if (opposite.ContainsKey(current))
+                if (opposite.TryGetValue(current, out var oppositeVisit))
                 {
-                    best        = current;
-                    joined      = true;
-                    goalReached = destination == requestedDestination;
-                    break;
+                    var totalCost = visit.Cost + oppositeVisit.Cost + MathF.Abs(visit.Position.Y - oppositeVisit.Position.Y);
+
+                    if (totalCost < bestMeetCost)
+                    {
+                        bestMeetCost = totalCost;
+                        bestMeet     = current;
+                        joined       = true;
+                        goalReached  = destination == requestedDestination;
+                    }
                 }
 
                 if (sourceRecords.Count + destinationRecords.Count >= MAX_NODE_COUNT)
@@ -909,23 +931,59 @@ public partial class VoxelPathfind
                             continue;
 
                         var position = (nextBounds.Min + nextBounds.Max) * 0.5f;
-                        position.Y = offsetY == 0 ?
-                                         Math.Clamp(visit.Position.Y, minY + (l2Desc.CellSize.Y * 0.25f), maxY - (l2Desc.CellSize.Y * 0.25f)) :
-                                         Math.Clamp
-                                             (visit.Position.Y, nextBounds.Min.Y + (l2Desc.CellSize.Y * 0.25f), nextBounds.Max.Y - (l2Desc.CellSize.Y * 0.25f));
-                        var cost = visit.Cost                               +
-                                   MathF.Abs(position.Y - visit.Position.Y) +
-                                   Vector2.Distance(new(position.X, position.Z), new(visit.Position.X, visit.Position.Z));
-                        if (records.TryGetValue(next, out var previous) && previous.Cost <= cost)
+                        var margin   = l2Desc.CellSize.Y                 * 0.25f;
+                        var clampMinY = (offsetY == 0 ?
+                                             minY :
+                                             nextBounds.Min.Y) +
+                                        margin;
+                        var clampMaxY = (offsetY == 0 ?
+                                             maxY :
+                                             nextBounds.Max.Y) -
+                                        margin;
+                        var stepXZ   = Vector2.Distance(new(position.X, position.Z),             new(visit.Position.X, visit.Position.Z));
+                        var remXZ    = Vector2.Distance(new(visit.Position.X, visit.Position.Z), new(target.X, target.Z));
+                        var targetDy = target.Y - visit.Position.Y;
+                        var desiredDy = remXZ > stepXZ && stepXZ > 0 ?
+                                            Math.Clamp(targetDy * (stepXZ / remXZ), -stepXZ, stepXZ) :
+                                            targetDy;
+                        var desiredY = visit.Position.Y + desiredDy;
+                        position.Y = clampMinY <= clampMaxY ?
+                                         Math.Clamp(desiredY, clampMinY, clampMaxY) :
+                                         (clampMinY + clampMaxY) * 0.5f;
+
+                        var cost = visit.Cost + Vector3.Distance(position, visit.Position);
+
+                        if (joined &&
+                            cost + Vector3.Distance(position, target) >= bestMeetCost)
+                            continue;
+
+                        if (records.TryGetValue(next, out var previous) &&
+                            previous.Cost <= cost)
                             continue;
 
                         records[next] = new(cost, position, current);
                         frontier.Enqueue(next, cost + Vector3.Distance(position, target));
+
+                        if (opposite.TryGetValue(next, out var oppositeNextVisit))
+                        {
+                            var totalCost = cost + oppositeNextVisit.Cost + MathF.Abs(position.Y - oppositeNextVisit.Position.Y);
+
+                            if (totalCost < bestMeetCost)
+                            {
+                                bestMeetCost = totalCost;
+                                bestMeet     = next;
+                                joined       = true;
+                                goalReached  = destination == requestedDestination;
+                            }
+                        }
                     }
                 }
 
                 peakOpenListSize = Math.Max(peakOpenListSize, sourceFrontier.Count + destinationFrontier.Count);
             }
+
+            if (joined)
+                best = bestMeet;
 
             generatedNodes = sourceRecords.Count + destinationRecords.Count;
             if (goalReached)
@@ -952,15 +1010,23 @@ public partial class VoxelPathfind
         }
     }
 
-    private HashSet<VoxelTopologyIndex.TopologyRegion> BuildIntervalCorridor(IntervalKey source, ref IntervalKey destination, ref Vector3 target, CancellationToken cancel)
+    private HashSet<VoxelTopologyIndex.TopologyRegion> BuildIntervalCorridor
+    (
+        IntervalKey       source,
+        Vector3           sourcePoint,
+        ref IntervalKey   destination,
+        ref Vector3       target,
+        CancellationToken cancel
+    )
     {
         var first    = new VoxelTopologyIndex.TopologyRegion(source.Tile,      Topology.Tiles[source.Tile].Runs[source.Run].Component);
         var last     = new VoxelTopologyIndex.TopologyRegion(destination.Tile, Topology.Tiles[destination.Tile].Runs[destination.Run].Component);
         var frontier = new PriorityQueue<VoxelTopologyIndex.TopologyRegion, float>();
         var parents  = new Dictionary<VoxelTopologyIndex.TopologyRegion, VoxelTopologyIndex.TopologyRegion> { [first] = first };
-        var costs    = new Dictionary<VoxelTopologyIndex.TopologyRegion, float> { [first]          = 0 };
+        var costs    = new Dictionary<VoxelTopologyIndex.TopologyRegion, float> { [first]                             = 0 };
+        var anchors  = new Dictionary<VoxelTopologyIndex.TopologyRegion, Vector3> { [first]                           = sourcePoint };
         var closed   = new HashSet<VoxelTopologyIndex.TopologyRegion>();
-        frontier.Enqueue(first, 0);
+        frontier.Enqueue(first, Vector3.Distance(sourcePoint, target));
 
         while (frontier.TryDequeue(out var current, out _))
         {
@@ -973,33 +1039,33 @@ public partial class VoxelPathfind
             if (current == last)
                 break;
 
-            var info   = Topology.Tiles[current.Tile].Regions[current.Component];
-            var center = (info.Min + info.Max) * 0.5f;
+            var currentAnchor = anchors[current];
 
             foreach (var neighbour in GetTopologyNeighbours(current))
             {
                 if (closed.Contains(neighbour))
                     continue;
 
-                var other       = Topology.Tiles[neighbour.Tile].Regions[neighbour.Component];
-                var otherCenter = (other.Min + other.Max) * 0.5f;
-                var cost        = costs[current] + Vector3.Distance(center, otherCenter);
-                if (costs.TryGetValue(neighbour, out var previous) && previous <= cost)
+                var other      = Topology.Tiles[neighbour.Tile].Regions[neighbour.Component];
+                var nextAnchor = Vector3.Clamp(currentAnchor, other.Min, other.Max);
+                var cost       = costs[current] + Vector3.Distance(currentAnchor, nextAnchor);
+                if (costs.TryGetValue(neighbour, out var previous) &&
+                    previous <= cost)
                     continue;
 
                 costs[neighbour]   = cost;
                 parents[neighbour] = current;
-                frontier.Enqueue(neighbour, cost + Vector3.Distance(otherCenter, target));
+                anchors[neighbour] = nextAnchor;
+                frontier.Enqueue(neighbour, cost + Vector3.Distance(nextAnchor, target));
             }
         }
 
         if (!closed.Contains(last))
         {
             var bounds      = IntervalBounds(source);
-            var sourcePoint = (bounds.Min + bounds.Max) * 0.5f;
-            var sourceVoxel = Volume.FindLeafVoxel(sourcePoint).voxel;
-            var root        = Volume.RootTile;
-            var extent      = Vector3.Max(Vector3.Abs(root.BoundsMin - target), Vector3.Abs(root.BoundsMax - target));
+            var seedPoint   = (bounds.Min + bounds.Max) * 0.5f;
+            var sourceVoxel = Volume.FindLeafVoxel(seedPoint).voxel;
+            var extent      = Vector3.Max(Vector3.Abs(Volume.BoundsMin - target), Vector3.Abs(Volume.BoundsMax - target));
             var nearest     = FindNearestConnectedPoint(sourceVoxel, target, extent, closed);
             if (!nearest.HasValue)
                 return [];
@@ -1010,13 +1076,17 @@ public partial class VoxelPathfind
             last        = new(destination.Tile, Topology.Tiles[destination.Tile].Runs[destination.Run].Component);
         }
 
-        HashSet<VoxelTopologyIndex.TopologyRegion> corridor = [last];
+        HashSet<VoxelTopologyIndex.TopologyRegion> spine = [last];
 
         while (last != first)
         {
             last = parents[last];
-            corridor.Add(last);
+            spine.Add(last);
         }
+
+        var corridor = new HashSet<VoxelTopologyIndex.TopologyRegion>(spine);
+        foreach (var region in spine)
+            corridor.UnionWith(GetTopologyNeighbours(region));
 
         return corridor;
     }
@@ -1042,7 +1112,7 @@ public partial class VoxelPathfind
 
     private IntervalKey LocateInterval(Vector3 point)
     {
-        var root   = l0Desc.VoxelToIndex(Volume.RootTile.WorldToVoxel(point));
+        var root   = l0Desc.VoxelToIndex(Volume.WorldToRootVoxel(point));
         var tile   = GetTopologyTile(root);
         var cell   = (point - tile.Min) * l2Desc.InvCellSize;
         var column = ((int)cell.Z * tile.SizeX) + (int)cell.X;
@@ -1076,16 +1146,16 @@ public partial class VoxelPathfind
         int    Run
     );
 
-    private sealed class IntervalVisit
+    private struct IntervalVisit
     (
         float       cost,
         Vector3     position,
         IntervalKey parent
     )
     {
-        public float       Cost     { get; } = cost;
-        public Vector3     Position { get; } = position;
-        public IntervalKey Parent   { get; } = parent;
-        public bool        Closed   { get; set; }
+        public float       Cost     = cost;
+        public Vector3     Position = position;
+        public IntervalKey Parent   = parent;
+        public bool        Closed;
     }
 }
