@@ -1,9 +1,11 @@
 using System.Numerics;
 using vnavmesh.Build;
-using vnavmesh.Movement.Execution;
 using vnavmesh.Core.Navigation.Enums;
-using vnavmesh.Movement.Planning;
 using vnavmesh.Core.Navigation.Models;
+using vnavmesh.Internal;
+using vnavmesh.Movement.Execution;
+using vnavmesh.Movement.Planning;
+using vnavmesh.Query;
 
 namespace vnavmesh.Movement;
 
@@ -11,8 +13,10 @@ public class AsyncMoveRequest : IDisposable
 {
     private const float DUPLICATE_REQUEST_DISTANCE_SQ = 0.000001f;
 
+    private readonly PluginConfig             config;
     private readonly NavmeshManager           manager;
     private readonly MovementPlanExecutor     executor;
+    private readonly PathPlanStore            planStore;
     private readonly MovementPlanBuilder      planBuilder = new();
     private          Task<PostprocessedPath>? pendingTask;
     private          CancellationTokenSource? pendingTaskCancelSource;
@@ -22,14 +26,23 @@ public class AsyncMoveRequest : IDisposable
 
     public bool TaskInProgress => pendingTask != null;
 
+    public bool IsBusy =>
+        pendingTask   != null ||
+        recoveryRetry != null ||
+        executor.IsRunning;
+
     public AsyncMoveRequest
     (
+        PluginConfig         config,
         NavmeshManager       manager,
-        MovementPlanExecutor executor
+        MovementPlanExecutor executor,
+        PathPlanStore        planStore
     )
     {
-        this.manager  = manager;
-        this.executor = executor;
+        this.config    = config;
+        this.manager   = manager;
+        this.executor  = executor;
+        this.planStore = planStore;
         this.executor.OnMovementFailure += failure =>
         {
             switch (failure.Reason)
@@ -135,13 +148,46 @@ public class AsyncMoveRequest : IDisposable
         }
     }
 
+    public NavigationMoveState GetState()
+    {
+        if (!IsBusy)
+            return NavigationMoveState.Idle;
+
+        if (!executor.MovementAllowed)
+            return NavigationMoveState.Paused;
+
+        if (executor.IsUnstucking ||
+            recoveryRetry != null)
+            return NavigationMoveState.Unstucking;
+
+        return pendingTask != null ?
+                   NavigationMoveState.Planning :
+                   NavigationMoveState.Moving;
+    }
+
+    public bool Execute
+    (
+        ulong planID
+    )
+    {
+        if (!planStore.TryConsume(planID, out var path) ||
+            !path.Succeeded)
+            return false;
+
+        recoveryRetry = null;
+        CancelPendingPathfind();
+        executor.Execute(BuildPlan(path));
+        activeExternalMoveRequest = new(path.RequestedDestination, path.RequestedMode == NavigationMode.Flight, path.DestinationTolerance);
+        return true;
+    }
+
     public bool MoveTo
     (
         Vector3 dest,
         bool    fly,
         float   range = 0
-    )
-        => MoveToInternal(dest, fly, range, PathRequestOrigin.Normal);
+    ) =>
+        MoveToInternal(dest, fly, range, PathRequestOrigin.Normal);
 
     public bool MoveToFlag
     (
@@ -153,16 +199,20 @@ public class AsyncMoveRequest : IDisposable
             !manager.Query.TryGetFlagMarker(out var from, out var flagMarker))
             return false;
 
-        if (pendingTask != null)
-        {
-            Service.Log.Warning("已有算路任务正在进行中");
-            return false;
-        }
-
-        recoveryRetry = null;
         var resolvedDestinationTolerance = range > 0 ?
                                                range :
-                                               executor.ConsumeNextTolerance();
+                                               config.PathTolerance;
+
+        if (IsDuplicateExternalRequest(new(flagMarker, fly, resolvedDestinationTolerance)))
+        {
+            Service.Log.Debug($"忽略重复 {(fly ? "飞行" : "地面")} 旗标移动请求：坐标 = ({flagMarker.X:f1}, {flagMarker.Z:f1})");
+            return true;
+        }
+
+        if (pendingTask != null)
+            CancelPendingPathfind();
+
+        recoveryRetry = null;
         var toleranceStr = resolvedDestinationTolerance > 0 ?
                                $"，终点容差 = {resolvedDestinationTolerance:f3}" :
                                "";
@@ -184,16 +234,19 @@ public class AsyncMoveRequest : IDisposable
 
     private void CancelPendingPathfind()
     {
-        pendingTaskCancelSource?.Cancel();
+        var previousCancelSource = pendingTaskCancelSource;
+        var previousTask         = pendingTask;
 
-        if (pendingTask is { IsCompleted: true })
-        {
-            pendingTask.Dispose();
-            pendingTask = null;
-        }
-
-        pendingTaskCancelSource?.Dispose();
         pendingTaskCancelSource = null;
+        pendingTask             = null;
+        pendingMoveRequest      = null;
+
+        previousCancelSource?.Cancel();
+
+        if (previousTask is { IsCompleted: true })
+            previousTask.Dispose();
+
+        previousCancelSource?.Dispose();
     }
 
     private bool MoveToInternal
@@ -204,31 +257,29 @@ public class AsyncMoveRequest : IDisposable
         PathRequestOrigin origin
     )
     {
-        var externalRequest = new ExternalMoveRequest(dest, fly, range);
+        var resolvedDestinationTolerance = range > 0 ?
+                                               range :
+                                               config.PathTolerance;
+        var externalRequest = new ExternalMoveRequest(dest, fly, resolvedDestinationTolerance);
 
-        if (origin == PathRequestOrigin.Normal && IsDuplicateExternalRequest(externalRequest))
+        if (origin == PathRequestOrigin.Normal &&
+            IsDuplicateExternalRequest(externalRequest))
         {
             Service.Log.Debug($"忽略重复 {(fly ? "飞行" : "地面")} 移动请求：目标 = {dest:f3}");
             return true;
         }
 
         if (pendingTask != null)
-        {
-            Service.Log.Warning("已有算路任务正在进行中");
-            return false;
-        }
+            CancelPendingPathfind();
 
         recoveryRetry = null;
-        var resolvedDestinationTolerance = range > 0 ?
-                                               range :
-                                               executor.ConsumeNextTolerance();
         var toleranceStr = resolvedDestinationTolerance > 0 ?
                                $"，终点容差 = {resolvedDestinationTolerance:f3}" :
                                "";
         Service.Log.Info($"已排队 {(fly ? "飞行" : "地面")} 移动：目标 = {dest:f3}{toleranceStr}");
         pendingTaskCancelSource = new();
         pendingTask = manager.QueryPathDetailed
-            (Service.ObjectTable.LocalPlayer?.Position ?? default, dest, fly, resolvedDestinationTolerance, externalCancel: pendingTaskCancelSource.Token);
+            (NavmeshQuery.ReferencePosition, dest, fly, resolvedDestinationTolerance, externalCancel: pendingTaskCancelSource.Token);
         pendingMoveRequest = new(dest, fly, resolvedDestinationTolerance, origin);
         return true;
     }

@@ -5,36 +5,32 @@ using Dalamud.Plugin.Services;
 using Lumina.Data;
 using vnavmesh.Build;
 using vnavmesh.Movement;
-using vnavmesh.Movement.Execution;
 
 namespace vnavmesh.Internal;
 
 internal sealed class PluginCommands : IDisposable
 {
-    private readonly PluginConfig         config;
-    private readonly NavmeshManager       navmeshManager;
-    private readonly MovementPlanExecutor movementExecutor;
-    private readonly AsyncMoveRequest     asyncMove;
-    private readonly PluginWindows        windowProvider;
-    private readonly CommandInfo          commandInfo;
-    private readonly CommandInfo          aliasCommandInfo;
+    private readonly PluginConfig     config;
+    private readonly NavmeshManager   navmeshManager;
+    private readonly AsyncMoveRequest asyncMove;
+    private readonly PluginWindows    windowProvider;
+    private readonly CommandInfo      commandInfo;
+    private readonly CommandInfo      aliasCommandInfo;
 
     private Language helpLanguage;
 
     public PluginCommands
     (
-        PluginConfig         config,
-        NavmeshManager       navmeshManager,
-        MovementPlanExecutor movementExecutor,
-        AsyncMoveRequest     asyncMove,
-        PluginWindows        windowProvider
+        PluginConfig     config,
+        NavmeshManager   navmeshManager,
+        AsyncMoveRequest asyncMove,
+        PluginWindows    windowProvider
     )
     {
-        this.config           = config;
-        this.navmeshManager   = navmeshManager;
-        this.movementExecutor = movementExecutor;
-        this.asyncMove        = asyncMove;
-        this.windowProvider   = windowProvider;
+        this.config         = config;
+        this.navmeshManager = navmeshManager;
+        this.asyncMove      = asyncMove;
+        this.windowProvider = windowProvider;
 
         helpLanguage = config.UILanguage;
         commandInfo = new(OnCommand)
@@ -127,7 +123,7 @@ internal sealed class PluginCommands : IDisposable
                 MoveFlagCommand(true);
                 break;
             case "stop":
-                movementExecutor.Stop();
+                asyncMove.Stop();
                 break;
             case "aligncamera":
                 if (args.Length == 1)

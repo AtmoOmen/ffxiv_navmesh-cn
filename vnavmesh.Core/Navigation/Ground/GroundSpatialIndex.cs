@@ -87,20 +87,25 @@ public sealed class GroundSpatialIndex
         Vector3 p,
         float   halfExtentY      = 5,
         bool    allowUnreachable = true
+    ) =>
+        ContainsPoint(p, new(0, halfExtentY, 0), allowUnreachable);
+
+    public bool ContainsPoint
+    (
+        Vector3 p,
+        Vector3 halfExtents,
+        bool    allowUnreachable = true
     )
     {
-        nearestPointQuery.FindNearest
-        (
-            p,
-            0,
-            halfExtentY,
-            allowUnreachable ?
-                AllTraversableFilter :
-                GroundAreaFilter,
-            out _,
-            out var isOverPoly
-        );
-        return isOverPoly;
+        var filter = allowUnreachable ?
+                         AllTraversableFilter :
+                         GroundAreaFilter;
+        var reference = nearestPointQuery.FindNearest(p, halfExtents, filter, out _, out var isOverPoly);
+
+        if (halfExtents is { X: 0, Z: 0 })
+            return isOverPoly;
+
+        return reference != 0;
     }
 
     public long FindNearestMeshPoly
@@ -166,13 +171,20 @@ public sealed class GroundSpatialIndex
         float   halfExtentXZ     = 5,
         float   halfExtentY      = 5,
         bool    allowUnreachable = true
+    ) =>
+        FindNearestPointOnMesh(p, new(halfExtentXZ, halfExtentY, halfExtentXZ), allowUnreachable);
+
+    public Vector3? FindNearestPointOnMesh
+    (
+        Vector3 p,
+        Vector3 halfExtents,
+        bool    allowUnreachable = true
     )
     {
         var reference = nearestPointQuery.FindNearest
         (
             p,
-            halfExtentXZ,
-            halfExtentY,
+            halfExtents,
             allowUnreachable ?
                 AllTraversableFilter :
                 GroundAreaFilter,
@@ -182,6 +194,56 @@ public sealed class GroundSpatialIndex
         return reference != 0 ?
                    point :
                    null;
+    }
+
+    public bool IsReachable
+    (
+        Vector3 from,
+        Vector3 to
+    )
+    {
+        var fromPoly = FindNearestMeshPoly(from, allowUnreachable: false);
+        if (fromPoly == 0)
+            return false;
+
+        var toPoly = FindNearestMeshPoly(to, allowUnreachable: false);
+        if (toPoly == 0)
+            return false;
+
+        if (fromPoly == toPoly)
+            return true;
+
+        var navmesh = MeshQuery.GetAttachedNavMesh();
+        var visited = new HashSet<long> { fromPoly };
+        var queue   = new Queue<long>();
+        queue.Enqueue(fromPoly);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            navmesh.GetTileAndPolyByRefUnsafe(current, out var tile, out var poly);
+
+            for (var i = poly.firstLink; i != DT_NULL_LINK; i = tile.links[i].next)
+            {
+                var neighbourRef = tile.links[i].refs;
+                if (neighbourRef == 0)
+                    continue;
+
+                if (neighbourRef == toPoly)
+                    return true;
+
+                if (!visited.Add(neighbourRef))
+                    continue;
+
+                navmesh.GetTileAndPolyByRefUnsafe(neighbourRef, out var neighbourTile, out var neighbourPoly);
+                if (!GroundAreaFilter.PassFilter(neighbourRef, neighbourTile, neighbourPoly))
+                    continue;
+
+                queue.Enqueue(neighbourRef);
+            }
+        }
+
+        return false;
     }
 
     public Vector3? FindRandomPointOnMeshAroundCircle
@@ -261,6 +323,7 @@ public sealed class GroundSpatialIndex
     )
     {
         IReadOnlySet<long>? reachable = null;
+
         if (restrictToReachablePolys)
         {
             var sourcePoly = FindNearestMeshPoly(sourcePosition, allowUnreachable: false);

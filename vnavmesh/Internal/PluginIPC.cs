@@ -1,165 +1,126 @@
 using System.Numerics;
-using FFXIVClientStructs.FFXIV.Common.Component.BGCollision.Math;
 using vnavmesh.Build;
+using vnavmesh.Core.Navigation.Enums;
 using vnavmesh.Movement;
 using vnavmesh.Movement.Execution;
 
 namespace vnavmesh.Internal;
 
-internal class PluginIPC : IDisposable
+internal sealed class PluginIPC : IDisposable
 {
-    private readonly PluginConfig config;
-    private readonly List<Action> disposeActions = [];
+    private const string IPC_PREFIX = "Navex.";
+
+    private readonly NavmeshManager navmeshManager;
+    private readonly PathPlanStore  planStore;
+    private readonly List<Action>   disposeActions = [];
 
     public PluginIPC
     (
-        PluginConfig         config,
         NavmeshManager       navmeshManager,
+        PathPlanStore        planStore,
         MovementPlanExecutor movementExecutor,
-        AsyncMoveRequest     move,
-        PluginWindows        windowProvider
+        AsyncMoveRequest     move
     )
     {
-        this.config = config;
-        RegisterFunc("Nav.IsReady",               () => navmeshManager.Navmesh != null);
-        RegisterFunc("Nav.BuildProgress",         () => navmeshManager.LoadTaskProgress);
-        RegisterFunc("Nav.Reload",                () => navmeshManager.Reload(true));
-        RegisterFunc("Nav.Rebuild",               () => navmeshManager.Reload(false));
-        RegisterFunc("Nav.Pathfind",              (Vector3 from, Vector3 to, bool fly) => navmeshManager.QueryPath(from,              to, fly));
-        RegisterFunc("Nav.PathfindWithTolerance", (Vector3 from, Vector3 to, bool fly, float range) => navmeshManager.QueryPath(from, to, fly, range));
-        RegisterFunc
-        (
-            "Nav.PathfindAvoid",
-            (Vector3 from, Vector3 to, bool fly, Vector3 avoidCenter, float avoidRadius) => navmeshManager.QueryPath
-                (from, to, fly, avoidCenter: avoidCenter, avoidRadius: avoidRadius)
-        );
-        RegisterFunc
-        (
-            "Nav.PathfindCancelable",
-            (Vector3 from, Vector3 to, bool fly, CancellationToken cancel) => navmeshManager.QueryPath(from, to, fly, externalCancel: cancel)
-        );
-        RegisterAction("Nav.PathfindCancelAll", () => navmeshManager.Reload(true));
-        RegisterFunc("Nav.PathfindInProgress", () => navmeshManager.PathfindInProgress);
-        RegisterFunc("Nav.PathfindNumQueued",  () => navmeshManager.NumQueuedPathfindRequests);
-        RegisterFunc("Nav.IsAutoLoad",         () => this.config.AutoLoadNavmesh);
-        RegisterAction
-        (
-            "Nav.SetAutoLoad",
-            (bool v) =>
-            {
-                this.config.AutoLoadNavmesh = v;
-                this.config.Save();
-            }
-        );
-        RegisterFunc("Nav.BuildBitmap", (Vector3 startingPos, string filename, float pixelSize) => navmeshManager.BuildBitmap([startingPos], filename, pixelSize));
-        RegisterFunc
-        (
-            "Nav.BuildBitmapBounded",
-            (
-                Vector3 startingPos,
-                string  filename,
-                float   pixelSize,
-                Vector3 minBounds,
-                Vector3 maxBounds
-            ) => navmeshManager.BuildBitmap
-                ([startingPos], filename, pixelSize, new AABB { Min = minBounds, Max = maxBounds })
-        );
-        RegisterFunc
-        (
-            "Nav.BuildBitmapMulti",
-            (List<Vector3> startingPositions, string filename, float pixelSize) => navmeshManager.BuildBitmap(startingPositions, filename, pixelSize)
-        );
-        RegisterFunc
-        (
-            "Nav.BuildBitmapMultiBounded",
-            (
-                List<Vector3> startingPositions,
-                string        filename,
-                float         pixelSize,
-                Vector3       minBounds,
-                Vector3       maxBounds
-            ) => navmeshManager.BuildBitmap
-                (startingPositions, filename, pixelSize, new AABB { Min = minBounds, Max = maxBounds })
-        );
+        this.navmeshManager = navmeshManager;
+        this.planStore      = planStore;
 
-        // 路网
+        RegisterFunc("Mesh.IsReady",       () => navmeshManager.Navmesh != null);
+        RegisterFunc("Mesh.BuildProgress", () => navmeshManager.LoadTaskProgress);
+        RegisterFunc("Mesh.Reload",        () => navmeshManager.Reload(true));
+        RegisterFunc("Mesh.Rebuild",       () => navmeshManager.Reload(false));
+
         RegisterFunc
         (
             "Query.Mesh.NearestPoint",
-            (Vector3 p, float halfExtentXZ, float halfExtentY) => navmeshManager.Query?.FindNearestPointOnMesh(p, halfExtentXZ, halfExtentY)
+            (Vector3 p, Vector3 halfExtents, bool allowUnreachable) =>
+                navmeshManager.Query?.FindNearestPointOnMesh(p, halfExtents, allowUnreachable)
         );
         RegisterFunc
         (
-            "Query.Mesh.IsPointOnMesh",
-            (Vector3 p, float halfExtentY, bool allowUnreachable) => navmeshManager.Query?.IsPointOnMesh(p, halfExtentY, allowUnreachable) == true
+            "Query.Mesh.Contains",
+            (Vector3 p, Vector3 halfExtents, bool allowUnreachable) =>
+                navmeshManager.Query?.ContainsPointOnMesh(p, halfExtents, allowUnreachable) == true
         );
         RegisterFunc
         (
-            "Query.Mesh.NearestPointReachable",
-            (Vector3 p, float halfExtentXZ, float halfExtentY) => navmeshManager.Query?.FindNearestPointOnMesh(p, halfExtentXZ, halfExtentY, false)
+            "Query.Mesh.IsReachable",
+            (Vector3 from, Vector3 to) =>
+                navmeshManager.Query?.IsReachableOnMesh(from, to) == true
         );
         RegisterFunc
         (
-            "Query.Mesh.PointOnFloor",
-            (Vector3 p, bool allowUnlandable, float halfExtentXZ) => navmeshManager.Query?.FindReachablePointOnFloor(p, halfExtentXZ, allowUnlandable)
+            "Query.Mesh.FloorPoint",
+            (Vector3 p, float halfExtentXZ, bool allowUnreachable) =>
+                navmeshManager.Query?.FindReachablePointOnFloor(p, halfExtentXZ, allowUnreachable)
+        );
+
+        RegisterFunc
+        (
+            "Query.Volume.NearestPoint",
+            (Vector3 p, Vector3 halfExtents, bool allowUnreachable) =>
+                navmeshManager.Query?.FindNearestPointInVolume(p, halfExtents, allowUnreachable)
         );
         RegisterFunc
         (
-            "Query.Mesh.FlagToPoint",
+            "Query.Volume.Contains",
+            (Vector3 p, Vector3 halfExtents, bool allowUnreachable) =>
+                navmeshManager.Query?.ContainsPointInVolume(p, halfExtents, allowUnreachable) == true
+        );
+        RegisterFunc
+        (
+            "Query.Volume.IsReachable",
+            (Vector3 from, Vector3 to) =>
+                navmeshManager.Query?.IsReachableInVolume(from, to) == true
+        );
+        RegisterFunc
+        (
+            "Query.FlagPoint",
             () => navmeshManager.Query?.FindFlagPoint()
         );
 
-        // 体素
         RegisterFunc
         (
-            "Query.Voxel.NearestPoint",
-            (Vector3 point, float halfExtentXZ, float halfExtentY) => navmeshManager.Query?.FindNearestPointInVolume(point, halfExtentXZ, halfExtentY)
+            "Plan.Path",
+            (Vector3 from, Vector3 to, bool fly, float tolerance, CancellationToken cancel) =>
+                PlanPathAsync(from, to, fly, tolerance, cancel)
         );
+        RegisterAction<ulong>("Plan.Release", planStore.Release);
+        RegisterAction("Plan.CancelAll", navmeshManager.CancelAllPathfinds);
 
-        // 原始执行器入口：该接口直接消费外部点列，不经过算路层与后处理层。
-        RegisterAction("Path.MoveTo", (List<Vector3> waypoints, bool fly) => movementExecutor.Move(waypoints, !fly));
-        RegisterAction("Path.Stop",   movementExecutor.Stop);
-        RegisterFunc("Path.IsRunning",          () => movementExecutor.Waypoints.Count > 0);
-        RegisterFunc("Path.NumWaypoints",       () => movementExecutor.Waypoints.Count);
-        RegisterFunc("Path.ListWaypoints",      () => movementExecutor.Waypoints);
-        RegisterFunc("Path.GetMovementAllowed", () => movementExecutor.MovementAllowed);
-        RegisterAction("Path.SetMovementAllowed", (bool v) => movementExecutor.MovementAllowed = v);
-        RegisterFunc("Path.GetAlignCamera", () => this.config.AlignCameraToMovement);
-        RegisterAction
-        (
-            "Path.SetAlignCamera",
-            (bool v) =>
-            {
-                this.config.AlignCameraToMovement = v;
-                this.config.Save();
-            }
-        );
-        RegisterFunc("Path.GetTolerance", () => movementExecutor.Tolerance);
-        RegisterAction("Path.SetTolerance", (float v) => movementExecutor.SetNextTolerance(v));
-
-        RegisterFunc("SimpleMove.PathfindAndMoveTo",      (Vector3 dest, bool fly) => move.MoveTo(dest,              fly));
-        RegisterFunc("SimpleMove.PathfindAndMoveCloseTo", (Vector3 dest, bool fly, float range) => move.MoveTo(dest, fly, range));
-        RegisterFunc("SimpleMove.PathfindInProgress",     () => move.TaskInProgress);
-
-        RegisterFunc("Window.IsOpen", () => windowProvider.IsOpen);
-        RegisterAction("Window.SetOpen", (bool v) => windowProvider.IsOpen = v);
-
-        RegisterFunc("DTR.IsShown", () => this.config.EnableDTR);
-        RegisterAction
-        (
-            "DTR.SetShown",
-            (bool v) =>
-            {
-                this.config.EnableDTR = v;
-                this.config.Save();
-            }
-        );
+        RegisterFunc("Move.To",      (Vector3 dest, bool  fly, float tolerance) => move.MoveTo(dest, fly, tolerance));
+        RegisterFunc("Move.ToFlag",  (bool    fly,  float tolerance) => move.MoveToFlag(fly, tolerance));
+        RegisterFunc("Move.Execute", (ulong   planID) => move.Execute(planID));
+        RegisterAction("Move.Stop", move.Stop);
+        RegisterFunc("Move.IsBusy",   () => move.IsBusy);
+        RegisterFunc("Move.GetState", () => (int)move.GetState());
+        RegisterAction<bool>("Move.SetPaused", paused => movementExecutor.MovementAllowed = !paused);
+        RegisterFunc("Move.GetWaypoints", () => movementExecutor.Waypoints);
     }
 
     public void Dispose()
     {
-        foreach (var a in disposeActions)
-            a();
+        foreach (var action in disposeActions)
+            action();
+    }
+
+    private async Task<(int Status, ulong PlanID, List<Vector3> Waypoints)> PlanPathAsync
+    (
+        Vector3           from,
+        Vector3           to,
+        bool              fly,
+        float             tolerance,
+        CancellationToken cancel
+    )
+    {
+        if (navmeshManager.Query == null)
+            return ((int)PathfindStatus.Failed, 0UL, []);
+
+        var path = await navmeshManager.QueryPathDetailed(from, to, fly, MathF.Max(0, tolerance), externalCancel: cancel);
+        var planID = path.Succeeded ?
+                         planStore.Store(path) :
+                         0UL;
+        return ((int)path.Status, planID, path.Waypoints);
     }
 
     private void RegisterFunc<TRet>
@@ -168,9 +129,20 @@ internal class PluginIPC : IDisposable
         Func<TRet> func
     )
     {
-        var p = Service.PluginInterface.GetIpcProvider<TRet>("vnavmesh." + name);
-        p.RegisterFunc(func);
-        disposeActions.Add(p.UnregisterFunc);
+        var provider = Service.PluginInterface.GetIpcProvider<TRet>(IPC_PREFIX + name);
+        provider.RegisterFunc(func);
+        disposeActions.Add(provider.UnregisterFunc);
+    }
+
+    private void RegisterFunc<TRet, T1>
+    (
+        string         name,
+        Func<T1, TRet> func
+    )
+    {
+        var provider = Service.PluginInterface.GetIpcProvider<T1, TRet>(IPC_PREFIX + name);
+        provider.RegisterFunc(func);
+        disposeActions.Add(provider.UnregisterFunc);
     }
 
     private void RegisterFunc<TRet, T1, T2>
@@ -179,9 +151,9 @@ internal class PluginIPC : IDisposable
         Func<T1, T2, TRet> func
     )
     {
-        var p = Service.PluginInterface.GetIpcProvider<T1, T2, TRet>("vnavmesh." + name);
-        p.RegisterFunc(func);
-        disposeActions.Add(p.UnregisterFunc);
+        var provider = Service.PluginInterface.GetIpcProvider<T1, T2, TRet>(IPC_PREFIX + name);
+        provider.RegisterFunc(func);
+        disposeActions.Add(provider.UnregisterFunc);
     }
 
     private void RegisterFunc<TRet, T1, T2, T3>
@@ -190,20 +162,9 @@ internal class PluginIPC : IDisposable
         Func<T1, T2, T3, TRet> func
     )
     {
-        var p = Service.PluginInterface.GetIpcProvider<T1, T2, T3, TRet>("vnavmesh." + name);
-        p.RegisterFunc(func);
-        disposeActions.Add(p.UnregisterFunc);
-    }
-
-    private void RegisterFunc<TRet, T1, T2, T3, T4>
-    (
-        string                     name,
-        Func<T1, T2, T3, T4, TRet> func
-    )
-    {
-        var p = Service.PluginInterface.GetIpcProvider<T1, T2, T3, T4, TRet>("vnavmesh." + name);
-        p.RegisterFunc(func);
-        disposeActions.Add(p.UnregisterFunc);
+        var provider = Service.PluginInterface.GetIpcProvider<T1, T2, T3, TRet>(IPC_PREFIX + name);
+        provider.RegisterFunc(func);
+        disposeActions.Add(provider.UnregisterFunc);
     }
 
     private void RegisterFunc<TRet, T1, T2, T3, T4, T5>
@@ -212,41 +173,30 @@ internal class PluginIPC : IDisposable
         Func<T1, T2, T3, T4, T5, TRet> func
     )
     {
-        var p = Service.PluginInterface.GetIpcProvider<T1, T2, T3, T4, T5, TRet>("vnavmesh." + name);
-        p.RegisterFunc(func);
-        disposeActions.Add(p.UnregisterFunc);
+        var provider = Service.PluginInterface.GetIpcProvider<T1, T2, T3, T4, T5, TRet>(IPC_PREFIX + name);
+        provider.RegisterFunc(func);
+        disposeActions.Add(provider.UnregisterFunc);
     }
 
     private void RegisterAction
     (
         string name,
-        Action func
+        Action action
     )
     {
-        var p = Service.PluginInterface.GetIpcProvider<object>("vnavmesh." + name);
-        p.RegisterAction(func);
-        disposeActions.Add(p.UnregisterAction);
+        var provider = Service.PluginInterface.GetIpcProvider<object>(IPC_PREFIX + name);
+        provider.RegisterAction(action);
+        disposeActions.Add(provider.UnregisterAction);
     }
 
     private void RegisterAction<T1>
     (
         string     name,
-        Action<T1> func
+        Action<T1> action
     )
     {
-        var p = Service.PluginInterface.GetIpcProvider<T1, object>("vnavmesh." + name);
-        p.RegisterAction(func);
-        disposeActions.Add(p.UnregisterAction);
-    }
-
-    private void RegisterAction<T1, T2>
-    (
-        string         name,
-        Action<T1, T2> func
-    )
-    {
-        var p = Service.PluginInterface.GetIpcProvider<T1, T2, object>("vnavmesh." + name);
-        p.RegisterAction(func);
-        disposeActions.Add(p.UnregisterAction);
+        var provider = Service.PluginInterface.GetIpcProvider<T1, object>(IPC_PREFIX + name);
+        provider.RegisterAction(action);
+        disposeActions.Add(provider.UnregisterAction);
     }
 }

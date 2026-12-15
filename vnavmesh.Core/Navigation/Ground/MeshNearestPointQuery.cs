@@ -38,13 +38,29 @@ public sealed class MeshNearestPointQuery
         IDtQueryFilter filter,
         out Vector3    nearestPoint,
         out bool       isOverPoly
+    ) =>
+        FindNearest(point, new(halfExtentXZ, halfExtentY, halfExtentXZ), filter, out nearestPoint, out isOverPoly);
+
+    internal long FindNearest
+    (
+        Vector3        point,
+        Vector3        halfExtents,
+        IDtQueryFilter filter,
+        out Vector3    nearestPoint,
+        out bool       isOverPoly
     )
     {
         nearestPoint = point;
         isOverPoly   = false;
         var center = point.ToRecast();
-        var extent = new RcVec3f(halfExtentXZ, halfExtentY, halfExtentXZ);
-        if (!center.IsFinite() || !extent.IsFinite() || halfExtentXZ < 0 || halfExtentY < 0 || minTileX > maxTileX)
+        var extent = halfExtents.ToRecast();
+
+        if (!center.IsFinite() ||
+            !extent.IsFinite() ||
+            halfExtents.X < 0  ||
+            halfExtents.Y < 0  ||
+            halfExtents.Z < 0  ||
+            minTileX      > maxTileX)
             return 0;
 
         var boundsMin = center - extent;

@@ -1,10 +1,10 @@
 using System.Numerics;
 using DotRecast.Detour;
+using FFXIVClientStructs.FFXIV.Client.System.Framework;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using vnavmesh.Core.Build;
 using vnavmesh.Core.Navigation.Flight;
 using vnavmesh.Core.Navigation.Flight.Models;
-using vnavmesh.Core.Navigation.Ground;
 using vnavmesh.Core.Navigation.Ground.Models;
 using vnavmesh.Core.Navigation.Models;
 using vnavmesh.Core.Navigation.Planning;
@@ -20,9 +20,16 @@ public class NavmeshQuery
     (
         Navmesh      navmesh,
         PluginConfig config
-    )
-    {
+    ) =>
         planner = new(navmesh, new(config.PathTolerance), DalamudNavigationLogger.Instance);
+
+    internal static unsafe Vector3 ReferencePosition
+    {
+        get
+        {
+            var sphere = Framework.Instance()->BGCollisionModule->ForcedStreamingSphere;
+            return new(sphere.X, sphere.Y, sphere.Z);
+        }
     }
 
     internal Navmesh NavmeshData => planner.NavmeshData;
@@ -98,6 +105,14 @@ public class NavmeshQuery
     ) =>
         planner.IsPointOnMesh(p, halfExtentY, allowUnreachable);
 
+    internal bool ContainsPointOnMesh
+    (
+        Vector3 p,
+        Vector3 halfExtents,
+        bool    allowUnreachable = true
+    ) =>
+        planner.ContainsPointOnMesh(p, halfExtents, allowUnreachable);
+
     internal Vector3? FindNearestPointOnMesh
     (
         Vector3 p,
@@ -106,6 +121,21 @@ public class NavmeshQuery
         bool    allowUnreachable = true
     ) =>
         planner.FindNearestPointOnMesh(p, halfExtentXZ, halfExtentY, allowUnreachable);
+
+    internal Vector3? FindNearestPointOnMesh
+    (
+        Vector3 p,
+        Vector3 halfExtents,
+        bool    allowUnreachable = true
+    ) =>
+        planner.FindNearestPointOnMesh(p, halfExtents, allowUnreachable);
+
+    internal bool IsReachableOnMesh
+    (
+        Vector3 from,
+        Vector3 to
+    ) =>
+        planner.IsReachableOnMesh(from, to);
 
     internal unsafe bool TryGetFlagMarker
     (
@@ -118,12 +148,11 @@ public class NavmeshQuery
 
         var map = AgentMap.Instance();
         if (map                  == null ||
-            map->FlagMarkerCount == 0    ||
-            Service.ObjectTable.LocalPlayer is not { } player)
+            map->FlagMarkerCount == 0)
             return false;
 
         var marker = map->FlagMapMarkers[0];
-        playerPosition = player.Position;
+        playerPosition = ReferencePosition;
         flagMarker     = new(marker.XFloat, float.MaxValue, marker.YFloat);
         return true;
     }
@@ -147,26 +176,39 @@ public class NavmeshQuery
         Vector3 p,
         float   halfExtentXZ     = 5,
         bool    allowUnreachable = true
-    )
-    {
-        if (Service.ObjectTable.LocalPlayer is not { } player)
-            return null;
-
-        return planner.FindReachablePointOnFloor(player.Position, p, halfExtentXZ, allowUnreachable);
-    }
+    ) =>
+        planner.FindReachablePointOnFloor(ReferencePosition, p, halfExtentXZ, allowUnreachable);
 
     internal Vector3? FindNearestPointInVolume
     (
         Vector3 point,
         float   halfExtentXZ,
         float   halfExtentY
-    )
-    {
-        if (Service.ObjectTable.LocalPlayer is not { } player)
-            return null;
+    ) =>
+        planner.FindNearestPointInVolume(ReferencePosition, point, halfExtentXZ, halfExtentY);
 
-        return planner.FindNearestPointInVolume(player.Position, point, halfExtentXZ, halfExtentY);
-    }
+    internal Vector3? FindNearestPointInVolume
+    (
+        Vector3 point,
+        Vector3 halfExtents,
+        bool    allowUnreachable = false
+    ) =>
+        planner.FindNearestPointInVolume(ReferencePosition, point, halfExtents, allowUnreachable);
+
+    internal bool ContainsPointInVolume
+    (
+        Vector3 point,
+        Vector3 halfExtents,
+        bool    allowUnreachable = false
+    ) =>
+        planner.ContainsPointInVolume(ReferencePosition, point, halfExtents, allowUnreachable);
+
+    internal bool IsReachableInVolume
+    (
+        Vector3 from,
+        Vector3 to
+    ) =>
+        planner.IsReachableInVolume(from, to);
 
     internal Vector3? FindRandomPointOnMeshAroundCircle
     (

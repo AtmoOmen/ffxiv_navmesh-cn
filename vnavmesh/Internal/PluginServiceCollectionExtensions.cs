@@ -32,6 +32,7 @@ public static class PluginServiceCollectionExtensions
         services.AddSingleton<ExternalNavmeshBuildClient>();
         services.AddSingleton<INavmeshCustomizationSource, DefaultNavmeshCustomizationSource>();
         services.AddSingleton<NavmeshManager>();
+        services.AddSingleton<PathPlanStore>();
         services.AddSingleton<MovementPlanExecutor>();
         services.AddSingleton<AsyncMoveRequest>();
         services.AddSingleton<SceneTransitionPathCleaner>();
@@ -42,12 +43,16 @@ public static class PluginServiceCollectionExtensions
         services.AddSingleton<DebugGameCollision>();
         services.AddSingleton<DebugNavmeshManager>();
         services.AddSingleton<DebugLayout>();
-        services.AddSingleton(sp => new CustomizationEditorView(
-            sp.GetRequiredService<PluginConfig>(),
-            sp.GetRequiredService<DebugDrawer>(),
-            sp.GetRequiredService<DebugGameCollision>(),
-            sp.GetRequiredService<NavmeshManager>(),
-            sp.GetRequiredService<PluginPaths>().ConfigDirectory));
+        services.AddSingleton
+        (sp => new CustomizationEditorView
+         (
+             sp.GetRequiredService<PluginConfig>(),
+             sp.GetRequiredService<DebugDrawer>(),
+             sp.GetRequiredService<DebugGameCollision>(),
+             sp.GetRequiredService<NavmeshManager>(),
+             sp.GetRequiredService<PluginPaths>().ConfigDirectory
+         )
+        );
         services.AddSingleton<MainWindow>();
         services.AddSingleton<PluginWindows>();
         services.AddSingleton<PluginCommands>();

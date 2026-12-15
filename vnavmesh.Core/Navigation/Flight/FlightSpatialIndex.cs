@@ -20,35 +20,104 @@ public sealed class FlightSpatialIndex
         Vector3 point,
         float   halfExtentXZ,
         float   halfExtentY
+    ) =>
+        FindNearestPointInVolume(sourcePosition, point, new(halfExtentXZ, halfExtentY, halfExtentXZ), false);
+
+    public Vector3? FindNearestPointInVolume
+    (
+        Vector3 sourcePosition,
+        Vector3 point,
+        Vector3 halfExtents,
+        bool    allowUnreachable
     )
     {
-        if (!float.IsFinite(sourcePosition.X) ||
-            !float.IsFinite(sourcePosition.Y) ||
-            !float.IsFinite(sourcePosition.Z) ||
-            !float.IsFinite(point.X)          ||
-            !float.IsFinite(point.Y)          ||
-            !float.IsFinite(point.Z)          ||
-            !float.IsFinite(halfExtentXZ)     ||
-            !float.IsFinite(halfExtentY)      ||
-            halfExtentXZ < 0                  ||
-            halfExtentY  < 0                  ||
+        if (!float.IsFinite(point.X)       ||
+            !float.IsFinite(point.Y)       ||
+            !float.IsFinite(point.Z)       ||
+            !float.IsFinite(halfExtents.X) ||
+            !float.IsFinite(halfExtents.Y) ||
+            !float.IsFinite(halfExtents.Z) ||
+            halfExtents.X < 0              ||
+            halfExtents.Y < 0              ||
+            halfExtents.Z < 0              ||
             volumeQuery() is not { } query)
             return null;
 
-        var volume     = query.Volume;
-        var sourceLeaf = volume.FindLeafVoxel(sourcePosition);
-        var source = sourceLeaf.empty ?
-                         sourceLeaf.voxel :
-                         VoxelSearch.FindNearestEmptyVoxel(volume, sourcePosition, new(5), true);
+        var volume        = query.Volume;
+        var requestedLeaf = volume.FindLeafVoxel(point);
+
+        if (allowUnreachable)
+        {
+            if (requestedLeaf.empty)
+                return point;
+
+            var voxel = VoxelSearch.FindNearestEmptyVoxel(volume, point, halfExtents);
+            if (voxel == VoxelMap.INVALID_VOXEL)
+                return null;
+
+            return VoxelSearch.FindClosestVoxelPoint(volume, voxel, point);
+        }
+
+        if (!float.IsFinite(sourcePosition.X) ||
+            !float.IsFinite(sourcePosition.Y) ||
+            !float.IsFinite(sourcePosition.Z))
+            return null;
+
+        var source = ResolveSourceVoxel(volume, sourcePosition);
         if (source == VoxelMap.INVALID_VOXEL)
             return null;
 
-        var requestedLeaf = volume.FindLeafVoxel(point);
         if (requestedLeaf.empty &&
             query.IsConnected(source, requestedLeaf.voxel))
             return point;
 
-        return query.FindNearestConnectedPoint(source, point, new(halfExtentXZ, halfExtentY, halfExtentXZ));
+        return query.FindNearestConnectedPoint(source, point, halfExtents);
+    }
+
+    public bool ContainsPointInVolume
+    (
+        Vector3 sourcePosition,
+        Vector3 point,
+        Vector3 halfExtents,
+        bool    allowUnreachable
+    ) =>
+        FindNearestPointInVolume(sourcePosition, point, halfExtents, allowUnreachable) != null;
+
+    public bool IsReachable
+    (
+        Vector3 from,
+        Vector3 to
+    )
+    {
+        if (!float.IsFinite(from.X) ||
+            !float.IsFinite(from.Y) ||
+            !float.IsFinite(from.Z) ||
+            !float.IsFinite(to.X)   ||
+            !float.IsFinite(to.Y)   ||
+            !float.IsFinite(to.Z)   ||
+            volumeQuery() is not { } query)
+            return false;
+
+        var volume    = query.Volume;
+        var fromVoxel = ResolveSourceVoxel(volume, from);
+        if (fromVoxel == VoxelMap.INVALID_VOXEL)
+            return false;
+
+        var toVoxel = ResolveSourceVoxel(volume, to);
+        return toVoxel != VoxelMap.INVALID_VOXEL &&
+               query.IsConnected(fromVoxel, toVoxel);
+    }
+
+    private static ulong ResolveSourceVoxel
+    (
+        VoxelMap volume,
+        Vector3  position
+    )
+    {
+        var leaf = volume.FindLeafVoxel(position);
+        return leaf.empty ?
+                   leaf.voxel :
+                   VoxelSearch.FindNearestEmptyVoxel(volume, position, new(5), true);
     }
 
     public SurfaceAwareVolumeVoxelResolution FindNearestVolumeVoxelSurfaceAware

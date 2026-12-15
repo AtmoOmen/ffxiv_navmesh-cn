@@ -20,18 +20,17 @@ public sealed class MovementPlanExecutor : IDisposable
 {
     public bool MovementAllowed = true;
 
-    public float Tolerance => nextToleranceOverride ??
-                              (IsRunning ?
-                                   activeDestinationTolerance :
-                                   config.PathTolerance);
+    public float Tolerance => IsRunning ?
+                                  activeDestinationTolerance :
+                                  config.PathTolerance;
 
-    public bool          IsRunning => activePlan != null;
-    public List<Vector3> Waypoints => CollectWaypoints();
+    public bool          IsRunning    => activePlan != null;
+    public bool          IsUnstucking => unstuck.IsRunning;
+    public List<Vector3> Waypoints    => CollectWaypoints();
 
     internal event Action<MovementFailureContext>? OnMovementFailure;
 
-    private const string SHARED_PATH_TAG        = "vnav.PathIsRunning";
-    private const float  TAKEOFF_RESUME_DELTA_Y = 0.1f;
+    private const float TAKEOFF_RESUME_DELTA_Y = 0.1f;
 
     private readonly PluginConfig              config;
     private readonly NavmeshManager            manager;
@@ -40,7 +39,6 @@ public sealed class MovementPlanExecutor : IDisposable
     private readonly MovementUnstuckController unstuck;
     private readonly TraverseDriver            traverseDriver = new();
     private readonly TakeoffDriver             takeoffDriver  = new();
-    private readonly bool[]                    sharedPathIsRunning;
 
     private MovementPlan?           activePlan;
     private int                     activeSegmentIndex;
@@ -49,7 +47,6 @@ public sealed class MovementPlanExecutor : IDisposable
     private DateTime                nextJump;
     private Vector3?                previousPosition;
     private float                   activeDestinationTolerance = 0.05f;
-    private float?                  nextToleranceOverride;
 
     public MovementPlanExecutor
     (
@@ -60,7 +57,6 @@ public sealed class MovementPlanExecutor : IDisposable
         this.config                       =  config;
         this.manager                      =  manager;
         unstuck                           =  new(config, manager);
-        sharedPathIsRunning               =  Service.PluginInterface.GetOrCreateData<bool[]>(SHARED_PATH_TAG, () => [false]);
         activeDestinationTolerance        =  this.config.PathTolerance;
         this.manager.OnNavmeshChanged     += OnNavmeshChanged;
         Service.Condition.ConditionChange += OnConditionChange;
@@ -70,8 +66,6 @@ public sealed class MovementPlanExecutor : IDisposable
     public void Dispose()
     {
         ResetControllers();
-        UpdateSharedState(false);
-        Service.PluginInterface.RelinquishData(SHARED_PATH_TAG);
         manager.OnNavmeshChanged          -= OnNavmeshChanged;
         Service.Condition.ConditionChange -= OnConditionChange;
         camera.Dispose();
@@ -171,7 +165,6 @@ public sealed class MovementPlanExecutor : IDisposable
         activeDestinationTolerance = plan.DestinationTolerance;
         previousPosition           = Service.ObjectTable.LocalPlayer?.Position;
         unstuck.Reset();
-        UpdateSharedState(true);
         EnterCurrentSegment(previousPosition);
     }
 
@@ -196,11 +189,11 @@ public sealed class MovementPlanExecutor : IDisposable
         var resolvedGoal = goalPosition ?? waypoints[^1];
         var resolvedDestinationTolerance = destTolerance > 0 ?
                                                destTolerance :
-                                               tolerance ?? ConsumeNextTolerance();
+                                               tolerance ?? config.PathTolerance;
         var segments = new List<MovementSegment>();
         var normalizedWaypoints = requestedMode == NavigationMode.Flight && !IsAirborne ?
                                       FlightWaypointNormalizer.NormalizeForTakeoff(waypoints, Service.ObjectTable.LocalPlayer?.Position ?? waypoints[0]) :
-                                      waypoints.ToList();
+                                      [.. waypoints];
 
         if (requestedMode == NavigationMode.Flight && !IsAirborne)
         {
@@ -209,7 +202,7 @@ public sealed class MovementPlanExecutor : IDisposable
                 new()
                 {
                     Kind                = NavigationSegmentKind.Takeoff,
-                    NavigationMode        = NavigationMode.Flight,
+                    NavigationMode      = NavigationMode.Flight,
                     CompletionTolerance = 0
                 }
             );
@@ -221,7 +214,7 @@ public sealed class MovementPlanExecutor : IDisposable
                 new MovementSegment
                 {
                     Kind                = NavigationSegmentKind.FlightTraverse,
-                    NavigationMode        = NavigationMode.Flight,
+                    NavigationMode      = NavigationMode.Flight,
                     CompletionTolerance = 0,
                     StartPosition       = Service.ObjectTable.LocalPlayer?.Position ?? normalizedWaypoints[0],
                     Waypoints           = normalizedWaypoints
@@ -229,7 +222,7 @@ public sealed class MovementPlanExecutor : IDisposable
                 new MovementSegment
                 {
                     Kind                = NavigationSegmentKind.GroundTraverse,
-                    NavigationMode        = NavigationMode.Ground,
+                    NavigationMode      = NavigationMode.Ground,
                     CompletionTolerance = 0,
                     StartPosition       = Service.ObjectTable.LocalPlayer?.Position ?? normalizedWaypoints[0],
                     Waypoints           = normalizedWaypoints
@@ -257,22 +250,8 @@ public sealed class MovementPlanExecutor : IDisposable
         segmentWaypointIndices     = [];
         activeDestinationTolerance = config.PathTolerance;
         unstuck.Reset();
-        UpdateSharedState(false);
         ResetControllers();
     }
-
-    public float ConsumeNextTolerance()
-    {
-        var tolerance = nextToleranceOverride ?? config.PathTolerance;
-        nextToleranceOverride = null;
-        return tolerance;
-    }
-
-    public void SetNextTolerance
-    (
-        float tolerance
-    ) =>
-        nextToleranceOverride = MathF.Max(0, tolerance);
 
     private void AdvanceCompletedSegments
     (
@@ -351,8 +330,7 @@ public sealed class MovementPlanExecutor : IDisposable
         if (activePlan == null)
             return;
 
-        if (activeDriver != null)
-            activeDriver.Exit(BuildContextForCurrentSegment(previousPosition));
+        activeDriver?.Exit(BuildContextForCurrentSegment(previousPosition));
 
         activeDriver = driver;
         unstuck.Reset();
@@ -412,7 +390,7 @@ public sealed class MovementPlanExecutor : IDisposable
         {
             NavigationSegmentKind.GroundTraverse => WaypointProgression.ConsumeGroundWaypoints(context),
             NavigationSegmentKind.FlightTraverse => WaypointProgression.ConsumeFlightWaypoints(context),
-            _                                  => -1
+            _                                    => -1
         };
 
         if (nextWaypointIndex >= 0)
@@ -424,7 +402,9 @@ public sealed class MovementPlanExecutor : IDisposable
         MovementExecutionContext context
     )
     {
-        if (context.Segment.Kind == NavigationSegmentKind.FlightTraverse && !IsAirborne && context.TryGetFirstElevatedRemainingWaypoint(TAKEOFF_RESUME_DELTA_Y, out _))
+        if (context.Segment.Kind == NavigationSegmentKind.FlightTraverse &&
+            !IsAirborne                                                  &&
+            context.TryGetFirstElevatedRemainingWaypoint(TAKEOFF_RESUME_DELTA_Y, out _))
             return takeoffDriver;
 
         return context.Segment.Kind == NavigationSegmentKind.Takeoff ?
@@ -555,14 +535,10 @@ public sealed class MovementPlanExecutor : IDisposable
         Fail(MovementFailureReason.RepathRequired);
     }
 
-    private void UpdateSharedState
-    (
-        bool isRunning
-    ) =>
-        sharedPathIsRunning[0] = isRunning;
-
     private bool SuspendsUnstuck() =>
-        ReferenceEquals(activeDriver, takeoffDriver) || activePlan == null || activeSegmentIndex >= activePlan.Segments.Count;
+        ReferenceEquals(activeDriver, takeoffDriver) ||
+        activePlan         == null                   ||
+        activeSegmentIndex >= activePlan.Segments.Count;
 
     private static bool IsAirborne =>
         Service.Condition.Any(ConditionFlag.InFlight, ConditionFlag.Diving);

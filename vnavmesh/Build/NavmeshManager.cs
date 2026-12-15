@@ -48,13 +48,31 @@ public sealed class NavmeshManager
 
     public event Action<Navmesh?, NavmeshQuery?>? OnNavmeshChanged;
 
-    private float                    loadTaskProgress = -1;
-    private CancellationTokenSource? currentCancelSource;
-    private Task                     loadQueryTask = Service.Framework.Run(() => Log("加载任务开始"));
-    private int                      numActivePathfinds;
+    private readonly Lock                     pathfindCancelLock = new();
+    private          float                    loadTaskProgress   = -1;
+    private          CancellationTokenSource? currentCancelSource;
+    private          CancellationTokenSource  pathfindCancelSource = new();
+    private          Task                     loadQueryTask        = Service.Framework.Run(() => Log("加载任务开始"));
+    private          int                      numActivePathfinds;
 
-    public void Dispose() =>
+    public void Dispose()
+    {
+        CancelAllPathfinds();
         ClearState();
+    }
+
+    public void CancelAllPathfinds()
+    {
+        CancellationTokenSource previous;
+
+        lock (pathfindCancelLock)
+        {
+            previous             = pathfindCancelSource;
+            pathfindCancelSource = new();
+        }
+
+        previous.Cancel();
+    }
 
     public void Update()
     {
@@ -99,7 +117,6 @@ public sealed class NavmeshManager
     ) =>
         RunPathQuery
         (
-            externalCancel,
             (combined, query) =>
             {
                 var plannerResult = flying ?
@@ -108,7 +125,8 @@ public sealed class NavmeshManager
                 return query.Postprocess(plannerResult, combined.Token);
             },
             $"发起算路。起点: {from} 终点: {to}",
-            $"执行算路。起点: {from:f3} 终点: {to:f3}"
+            $"执行算路。起点: {from:f3} 终点: {to:f3}",
+            externalCancel
         );
 
     internal Task<PostprocessedPath> QueryFlagPathDetailed
@@ -121,7 +139,6 @@ public sealed class NavmeshManager
     ) =>
         RunPathQuery
         (
-            externalCancel,
             (combined, query) =>
             {
                 var dest = query.FindReachablePointOnFloor(from, flagMarker, 0);
@@ -143,7 +160,8 @@ public sealed class NavmeshManager
                 return query.Postprocess(plannerResult, combined.Token);
             },
             $"发起旗标算路。起点: {from} 旗标: {flagMarker}",
-            $"执行旗标算路。起点: {from:f3} 旗标: {flagMarker:f3}"
+            $"执行旗标算路。起点: {from:f3} 旗标: {flagMarker:f3}",
+            externalCancel
         );
 
     internal Task<PostprocessedPath> QueryStraightPathDetailed
@@ -157,7 +175,6 @@ public sealed class NavmeshManager
     ) =>
         RunPathQuery
         (
-            externalCancel,
             (combined, query) =>
             {
                 var plannerResult = flying ?
@@ -166,7 +183,8 @@ public sealed class NavmeshManager
                 return query.PostprocessStraightPath(plannerResult, combined.Token, straightPathOptions);
             },
             $"发起 straight path 查询。起点: {from} 终点: {to}",
-            $"执行 straight path 查询。起点: {from:f3} 终点: {to:f3}"
+            $"执行 straight path 查询。起点: {from:f3} 终点: {to:f3}",
+            externalCancel
         );
 
     public (Vector3 Min, Vector3 Max) BuildBitmap
@@ -481,16 +499,22 @@ public sealed class NavmeshManager
 
     private Task<PostprocessedPath> RunPathQuery
     (
-        CancellationToken                                              externalCancel,
         Func<CancellationTokenSource, NavmeshQuery, PostprocessedPath> execute,
         string                                                         startMessage,
-        string                                                         runMessage
+        string                                                         runMessage,
+        CancellationToken                                              externalCancel
     )
     {
         if (currentCancelSource == null)
             throw new Exception("无法发起查询, 导航数据未就绪");
 
-        var combined  = CancellationTokenSource.CreateLinkedTokenSource(currentCancelSource.Token, externalCancel);
+        CancellationTokenSource combined;
+
+        lock (pathfindCancelLock)
+        {
+            combined = CancellationTokenSource.CreateLinkedTokenSource(currentCancelSource.Token, pathfindCancelSource.Token, externalCancel);
+        }
+
         var cleanedUp = 0;
         ++numActivePathfinds;
 

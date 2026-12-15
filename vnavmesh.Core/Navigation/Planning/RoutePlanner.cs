@@ -1,9 +1,7 @@
 using System.Numerics;
-using DotRecast.Core;
 using DotRecast.Detour;
 using vnavmesh.Core.Build;
 using vnavmesh.Core.Build.Flight;
-using vnavmesh.Core.Extensions;
 using vnavmesh.Core.Logging;
 using vnavmesh.Core.Navigation.Enums;
 using vnavmesh.Core.Navigation.Ground;
@@ -13,8 +11,6 @@ using vnavmesh.Core.Navigation.Flight;
 using vnavmesh.Core.Navigation.Flight.Models;
 
 namespace vnavmesh.Core.Navigation.Planning;
-
-using static DtDetour;
 
 public sealed class RoutePlanner
 {
@@ -226,6 +222,14 @@ public sealed class RoutePlanner
     ) =>
         GroundSpatial.IsPointOnMesh(p, halfExtentY, allowUnreachable);
 
+    public bool ContainsPointOnMesh
+    (
+        Vector3 p,
+        Vector3 halfExtents,
+        bool    allowUnreachable = true
+    ) =>
+        GroundSpatial.ContainsPoint(p, halfExtents, allowUnreachable);
+
     public long FindNearestMeshPoly
     (
         Vector3 p,
@@ -258,6 +262,21 @@ public sealed class RoutePlanner
         bool    allowUnreachable = true
     ) =>
         GroundSpatial.FindNearestPointOnMesh(p, halfExtentXZ, halfExtentY, allowUnreachable);
+
+    public Vector3? FindNearestPointOnMesh
+    (
+        Vector3 p,
+        Vector3 halfExtents,
+        bool    allowUnreachable = true
+    ) =>
+        GroundSpatial.FindNearestPointOnMesh(p, halfExtents, allowUnreachable);
+
+    public bool IsReachableOnMesh
+    (
+        Vector3 from,
+        Vector3 to
+    ) =>
+        GroundSpatial.IsReachable(from, to);
 
     public Vector3? FindRandomPointOnMeshAroundCircle
     (
@@ -326,6 +345,31 @@ public sealed class RoutePlanner
         float   halfExtentY
     ) =>
         FlightSpatial.FindNearestPointInVolume(sourcePosition, point, halfExtentXZ, halfExtentY);
+
+    public Vector3? FindNearestPointInVolume
+    (
+        Vector3 sourcePosition,
+        Vector3 point,
+        Vector3 halfExtents,
+        bool    allowUnreachable
+    ) =>
+        FlightSpatial.FindNearestPointInVolume(sourcePosition, point, halfExtents, allowUnreachable);
+
+    public bool ContainsPointInVolume
+    (
+        Vector3 sourcePosition,
+        Vector3 point,
+        Vector3 halfExtents,
+        bool    allowUnreachable
+    ) =>
+        FlightSpatial.ContainsPointInVolume(sourcePosition, point, halfExtents, allowUnreachable);
+
+    public bool IsReachableInVolume
+    (
+        Vector3 from,
+        Vector3 to
+    ) =>
+        FlightSpatial.IsReachable(from, to);
 
     public SurfaceAwareVolumeVoxelResolution FindNearestVolumeVoxelSurfaceAware
     (
