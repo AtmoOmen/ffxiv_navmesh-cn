@@ -1,3 +1,12 @@
+> [!WARNING]
+> **本项目已停止维护并归档。**
+>
+> 经过长期深度重写，本项目已正式脱离上游 fork 关系，作为全新独立导航引擎迁移至 **[AtmoOmen/Navex](https://github.com/AtmoOmen/Navex)**。
+>
+> - 新仓库地址：https://github.com/AtmoOmen/Navex
+> - 第三方插件库：`https://plugins.atmoomen.top/pluginmaster.json`
+> - 建议卸载旧版 `vnavmesh CN` 后，安装全新插件 `Navex`（指令 `/nx`）。
+
 <div align="center">
 
   <h1>vnavmesh</h1>
