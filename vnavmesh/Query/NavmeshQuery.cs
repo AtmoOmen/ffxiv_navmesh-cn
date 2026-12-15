@@ -107,17 +107,40 @@ public class NavmeshQuery
     ) =>
         planner.FindNearestPointOnMesh(p, halfExtentXZ, halfExtentY, allowUnreachable);
 
-    internal unsafe Vector3? FindFlagPoint()
+    internal unsafe bool TryGetFlagMarker
+    (
+        out Vector3 playerPosition,
+        out Vector3 flagMarker
+    )
     {
+        playerPosition = default;
+        flagMarker     = default;
+
         var map = AgentMap.Instance();
-        if (map == null
-            || map->FlagMarkerCount == 0
-            || Service.ObjectTable.LocalPlayer is not { } player)
-            return null;
+        if (map                  == null ||
+            map->FlagMarkerCount == 0    ||
+            Service.ObjectTable.LocalPlayer is not { } player)
+            return false;
 
         var marker = map->FlagMapMarkers[0];
-        return planner.FindReachablePointOnFloor(player.Position, new(marker.XFloat, float.MaxValue, marker.YFloat), 0);
+        playerPosition = player.Position;
+        flagMarker     = new(marker.XFloat, float.MaxValue, marker.YFloat);
+        return true;
     }
+
+    internal unsafe Vector3? FindFlagPoint() =>
+        TryGetFlagMarker(out var playerPosition, out var flagMarker) ?
+            planner.FindReachablePointOnFloor(playerPosition, flagMarker, 0) :
+            null;
+
+    internal Vector3? FindReachablePointOnFloor
+    (
+        Vector3 sourcePosition,
+        Vector3 p,
+        float   halfExtentXZ     = 5,
+        bool    allowUnreachable = true
+    ) =>
+        planner.FindReachablePointOnFloor(sourcePosition, p, halfExtentXZ, allowUnreachable);
 
     internal Vector3? FindReachablePointOnFloor
     (

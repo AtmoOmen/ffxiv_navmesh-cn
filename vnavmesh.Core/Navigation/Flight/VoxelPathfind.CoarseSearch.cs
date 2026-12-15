@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using vnavmesh.Core.Build.Flight;
 using vnavmesh.Core.Navigation.Flight.Utils;

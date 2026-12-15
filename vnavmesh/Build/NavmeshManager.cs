@@ -7,6 +7,7 @@ using vnavmesh.Build.Ground;
 using vnavmesh.Build.Scene;
 using vnavmesh.Core.Build;
 using vnavmesh.Core.Extensions;
+using vnavmesh.Core.Navigation.Enums;
 using vnavmesh.Core.Navigation.Models;
 using vnavmesh.Core.Utils;
 using vnavmesh.Internal;
@@ -132,7 +133,8 @@ public sealed class NavmeshManager
                                             NavigationMode.Flight :
                                             NavigationMode.Ground,
                         RequestedDestination = flagMarker,
-                        FinalDestination     = flagMarker
+                        FinalDestination     = flagMarker,
+                        DestinationTolerance = 0
                     };
 
                 var plannerResult = flying ?

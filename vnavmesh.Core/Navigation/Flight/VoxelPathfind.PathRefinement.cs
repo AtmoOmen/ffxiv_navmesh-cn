@@ -553,24 +553,55 @@ public partial class VoxelPathfind
     {
         var pathLastIndex = path.Count  - 1;
         var nextIndex     = anchorIndex + 1;
-        if (nextIndex >= pathLastIndex || !HasLineOfSight(path, anchorIndex, nextIndex, cancel))
-            return nextIndex;
+        if (nextIndex >= pathLastIndex)
+            return pathLastIndex;
 
         var furthestVisibleIndex = nextIndex;
-        var step                 = 1;
 
-        while (furthestVisibleIndex < pathLastIndex)
+        if (HasLineOfSight(path, anchorIndex, pathLastIndex, cancel))
+            furthestVisibleIndex = pathLastIndex;
+        else
         {
-            var probeIndex = Math.Min(furthestVisibleIndex + step, pathLastIndex);
+            var remaining = pathLastIndex - nextIndex;
+            var stride    = Math.Max(1, remaining / 64);
+            var hitIndex  = -1;
 
-            if (!HasLineOfSight(path, anchorIndex, probeIndex, cancel))
+            for (var probe = pathLastIndex - stride; probe > nextIndex; probe -= stride)
             {
-                furthestVisibleIndex = FindVisibleBoundary(path, anchorIndex, furthestVisibleIndex, probeIndex - 1, cancel);
+                if (!HasLineOfSight(path, anchorIndex, probe, cancel))
+                    continue;
+
+                hitIndex = probe;
                 break;
             }
 
-            furthestVisibleIndex =   probeIndex;
-            step                 <<= 1;
+            if (hitIndex > nextIndex)
+            {
+                var upperBound = Math.Min(hitIndex + stride - 1, pathLastIndex - 1);
+                furthestVisibleIndex = hitIndex;
+
+                for (var probe = upperBound; probe > hitIndex; --probe)
+                {
+                    if (!HasLineOfSight(path, anchorIndex, probe, cancel))
+                        continue;
+
+                    furthestVisibleIndex = probe;
+                    break;
+                }
+            }
+            else if (stride > 1)
+            {
+                var nearUpper = Math.Min(nextIndex + stride - 1, pathLastIndex - 1);
+
+                for (var probe = nearUpper; probe > nextIndex; --probe)
+                {
+                    if (!HasLineOfSight(path, anchorIndex, probe, cancel))
+                        continue;
+
+                    furthestVisibleIndex = probe;
+                    break;
+                }
+            }
         }
 
         while (furthestVisibleIndex > anchorIndex + 1 &&
@@ -578,25 +609,6 @@ public partial class VoxelPathfind
             --furthestVisibleIndex;
 
         return furthestVisibleIndex;
-    }
-
-    private int FindVisibleBoundary
-    (
-        List<(ulong voxel, Vector3 p)> path,
-        int                            anchorIndex,
-        int                            visibleIndex,
-        int                            blockedIndex,
-        CancellationToken              cancel
-    )
-    {
-        while (visibleIndex < blockedIndex)
-        {
-            var mid = visibleIndex + ((blockedIndex - visibleIndex + 1) >> 1);
-            if (HasLineOfSight(path, anchorIndex, mid, cancel)) visibleIndex = mid;
-            else blockedIndex                                                = mid - 1;
-        }
-
-        return visibleIndex;
     }
 
     private bool HasLineOfSight
@@ -723,7 +735,7 @@ public partial class VoxelPathfind
     ) =>
         new()
         {
-            NavigationMode         = segment.NavigationMode,
+            NavigationMode       = segment.NavigationMode,
             SegmentKind          = segment.SegmentKind,
             AllowVerticalControl = segment.AllowVerticalControl,
             StartPosition        = segment.StartPosition,

@@ -169,14 +169,8 @@ internal sealed class PluginCommands : IDisposable
     private void MoveFlagCommand
     (
         bool fly
-    )
-    {
-        var point = navmeshManager.Query?.FindFlagPoint();
-        if (point == null)
-            return;
-
-        asyncMove.MoveTo(point.Value, fly);
-    }
+    ) =>
+        asyncMove.MoveToFlag(fly);
 
     private void AlignCameraCommand
     (

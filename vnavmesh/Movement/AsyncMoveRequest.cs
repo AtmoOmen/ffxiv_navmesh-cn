@@ -104,7 +104,7 @@ public class AsyncMoveRequest : IDisposable
                     executor.Execute(BuildPlan(result));
                     activeExternalMoveRequest =
                         request is { Origin: PathRequestOrigin.Normal or PathRequestOrigin.RepathAfterConditionChange } ?
-                            new(request.Value.Destination, request.Value.Fly, request.Value.Range) :
+                            new(result.RequestedDestination, request.Value.Fly, request.Value.Range) :
                             null;
                     recoveryRetry = null;
                 }
@@ -142,6 +142,36 @@ public class AsyncMoveRequest : IDisposable
         float   range = 0
     )
         => MoveToInternal(dest, fly, range, PathRequestOrigin.Normal);
+
+    public bool MoveToFlag
+    (
+        bool  fly,
+        float range = 0
+    )
+    {
+        if (manager.Query == null ||
+            !manager.Query.TryGetFlagMarker(out var from, out var flagMarker))
+            return false;
+
+        if (pendingTask != null)
+        {
+            Service.Log.Warning("已有算路任务正在进行中");
+            return false;
+        }
+
+        recoveryRetry = null;
+        var resolvedDestinationTolerance = range > 0 ?
+                                               range :
+                                               executor.ConsumeNextTolerance();
+        var toleranceStr = resolvedDestinationTolerance > 0 ?
+                               $"，终点容差 = {resolvedDestinationTolerance:f3}" :
+                               "";
+        Service.Log.Info($"已排队 {(fly ? "飞行" : "地面")} 旗标移动：坐标 = ({flagMarker.X:f1}, {flagMarker.Z:f1}){toleranceStr}");
+        pendingTaskCancelSource = new();
+        pendingTask             = manager.QueryFlagPathDetailed(from, flagMarker, fly, resolvedDestinationTolerance, pendingTaskCancelSource.Token);
+        pendingMoveRequest      = new(flagMarker, fly, resolvedDestinationTolerance, PathRequestOrigin.Normal);
+        return true;
+    }
 
     public void Stop()
     {
